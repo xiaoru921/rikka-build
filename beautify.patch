@@ -6445,7 +6445,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..9d4a199 100644
+index a18dd69..e144eaf 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,6 +10,7 @@ import androidx.compose.animation.slideOutVertically
@@ -6778,7 +6778,7 @@ index a18dd69..9d4a199 100644
              }
          }
  
-@@ -247,7 +407,15 @@ fun ChatMessage(
+@@ -247,7 +407,24 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -6788,6 +6788,15 @@ index a18dd69..9d4a199 100644
 +            onCopyPlain = {
 +                context.copyMessageToClipboard(message)
 +            },
++            onExcerpt = {
++                val textContent = message.parts
++                    .filterIsInstance<UIMessagePart.Text>()
++                    .joinToString("\n\n") { it.text }
++                    .trim()
++                if (textContent.isNotBlank()) {
++                    navController.navigate(Screen.ExcerptEditor(text = textContent))
++                }
++            },
 +            onRegenerate = onRegenerate,
 +            onTranslateClick = onTranslate?.let { fn ->
 +                { fn(message, Locale.getDefault()) }
@@ -6795,7 +6804,7 @@ index a18dd69..9d4a199 100644
          )
      }
  
-@@ -261,6 +429,156 @@ fun ChatMessage(
+@@ -261,6 +438,156 @@ fun ChatMessage(
      }
  }
  
@@ -6952,7 +6961,7 @@ index a18dd69..9d4a199 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +591,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +600,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -6963,7 +6972,7 @@ index a18dd69..9d4a199 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +602,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +611,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -6999,7 +7008,7 @@ index a18dd69..9d4a199 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -324,7 +674,11 @@ private fun MessagePartsBlock(
+@@ -324,7 +683,11 @@ private fun MessagePartsBlock(
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7012,7 +7021,7 @@ index a18dd69..9d4a199 100644
                          ),
                      ) { step ->
                          when (step) {
-@@ -365,52 +719,126 @@ private fun MessagePartsBlock(
+@@ -365,52 +728,126 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7171,7 +7180,7 @@ index a18dd69..9d4a199 100644
                                  }
                              }
                          }
-@@ -420,10 +848,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +857,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -7193,7 +7202,7 @@ index a18dd69..9d4a199 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..f83e5b2 100644
+index 20f0c33..e153b74 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 @@ -47,6 +47,7 @@ import me.rerere.hugeicons.stroke.Edit01
@@ -7362,7 +7371,7 @@ index 20f0c33..f83e5b2 100644
  
      // Translation dialog
      if (showTranslateDialog && onTranslate != null) {
-@@ -254,7 +143,12 @@ fun ChatMessageActionsSheet(
+@@ -254,7 +143,13 @@ fun ChatMessageActionsSheet(
      isFavorite: Boolean = false,
      onToggleFavorite: (() -> Unit)? = null,
      onWebViewPreview: () -> Unit,
@@ -7370,13 +7379,14 @@ index 20f0c33..f83e5b2 100644
 +    onDismissRequest: () -> Unit,
 +    // 下面这些是从底部那排收进来的：不传就不显示
 +    onCopyPlain: (() -> Unit)? = null,
++    onExcerpt: (() -> Unit)? = null,
 +    onRegenerate: (() -> Unit)? = null,
 +    onSpeak: (() -> Unit)? = null,
 +    onTranslateClick: (() -> Unit)? = null,
  ) {
      ModalBottomSheet(
          onDismissRequest = onDismissRequest,
-@@ -263,10 +157,51 @@ fun ChatMessageActionsSheet(
+@@ -263,10 +158,54 @@ fun ChatMessageActionsSheet(
          Column(
              modifier = Modifier
                  .fillMaxWidth()
@@ -7425,6 +7435,9 @@ index 20f0c33..f83e5b2 100644
 +            }
 +            onTranslateClick?.let {
 +                sheetItem(HugeIcons.Translate, "翻译") { it() }
++            }
++            onExcerpt?.let {
++                sheetItem(HugeIcons.QuillWrite01, "做书摘") { it() }
 +            }
 +
              // Select and Copy
