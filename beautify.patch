@@ -3990,7 +3990,7 @@ index 0000000..dc8f74d
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
-index 45c3d83..403c857 100644
+index 45c3d83..47c2ca2 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 @@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
@@ -4645,13 +4645,14 @@ index 45c3d83..403c857 100644
          var completionList by remember { mutableStateOf<ChatCompletionList?>(null) }
          val receiveContentListener = remember(
              settings.displaySetting.pasteLongTextAsFile, settings.displaySetting.pasteLongTextThreshold
-@@ -607,20 +810,59 @@ private fun TextInputRow(
+@@ -607,20 +810,60 @@ private fun TextInputRow(
              )
          }
  
 +        // 输入框文字颜色：没设颜色时直接用 LocalTextStyle（TextField 自己的默认），逐像素与改动前一致
 +        val inputTextColorSetting = settings.displaySetting.chatInputTextColor
-+        // 你打的字：跟着正文的 LocalTextStyle 走，不另外设字号
++        // 你打的字：用界面默认样式，不另外设字号。
++        // 之前试过跟正文一样大，实际看下来差别不明显，反而多绕一层，退回原样。
 +        val inputTextStyle = if (inputTextColorSetting == null) {
 +            LocalTextStyle.current
 +        } else {
@@ -4708,7 +4709,7 @@ index 45c3d83..403c857 100644
              keyboardOptions = KeyboardOptions(
                  capitalization = KeyboardCapitalization.Sentences,
                  imeAction = if (settings.displaySetting.sendOnEnter) ImeAction.Send else ImeAction.Default
-@@ -636,21 +878,9 @@ private fun TextInputRow(
+@@ -636,21 +879,9 @@ private fun TextInputRow(
                  focusedContainerColor = Color.Transparent,
                  unfocusedContainerColor = Color.Transparent,
              ),
@@ -4733,7 +4734,7 @@ index 45c3d83..403c857 100644
              leadingIcon = if (quickMessages.isNotEmpty()) {
                  {
                      QuickMessageButton(quickMessages = quickMessages, state = state)
-@@ -658,7 +888,15 @@ private fun TextInputRow(
+@@ -658,7 +889,15 @@ private fun TextInputRow(
              } else null,
          )
          if (isFullScreen) {
@@ -4750,7 +4751,7 @@ index 45c3d83..403c857 100644
                  isFullScreen = false
              }
          }
-@@ -796,8 +1034,48 @@ private fun QuickMessageButton(
+@@ -796,8 +1035,48 @@ private fun QuickMessageButton(
  
  @Composable
  private fun FullScreenEditor(
@@ -4800,7 +4801,7 @@ index 45c3d83..403c857 100644
      BasicAlertDialog(
          onDismissRequest = {
              onDone()
-@@ -819,40 +1097,70 @@ private fun FullScreenEditor(
+@@ -819,40 +1098,70 @@ private fun FullScreenEditor(
                      .fillMaxHeight(0.9f),
                  shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
              ) {
@@ -7739,10 +7740,10 @@ index 11460d8..950c370 100644
                  modifier = Modifier.fillMaxSize(),
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt
 new file mode 100644
-index 0000000..c9174cd
+index 0000000..cd2309f
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt
-@@ -0,0 +1,447 @@
+@@ -0,0 +1,453 @@
 +package me.rerere.rikkahub.ui.components.richtext
 +
 +import android.content.Context
@@ -7804,13 +7805,13 @@ index 0000000..c9174cd
 + * 过了这扇窗（图片早就下来了、排版也定了），高度就定死。
 + * **这是不闪的根本**：只要高度在滚动过程中还有可能变，就一定看得见跳。
 + */
-+private const val MEASURE_WINDOW_MS = 1800L
++private const val MEASURE_WINDOW_MS = 2600L
 +
 +/** 三次读数的时机：立刻、图片多半下来了、最慢的字体/远程资源也下来了 */
-+private val MEASURE_DELAYS = longArrayOf(0L, 450L, 1500L)
++private val MEASURE_DELAYS = longArrayOf(0L, 450L, 1500L, 2400L)
 +
 +/** 再怎么也量不出来时，别让它一直转圈 */
-+private const val MEASURE_GIVE_UP_MS = 2600L
++private const val MEASURE_GIVE_UP_MS = 3400L
 +
 +/**
 + * 按内容长短猜一个高度。
@@ -7820,8 +7821,11 @@ index 0000000..c9174cd
 + * 这里按 HTML 长度粗估，大卡片一开始就摆个接近的高度，那一下几乎看不出来。
 + */
 +private fun guessHeightFor(html: String): Int {
-+    val estimate = 120 + html.length * 0.045
-+    return estimate.toInt().coerceIn(120, 760)
++    // 估高只是"先占个位"，别估太狠。
++    // 原来 0.045 / 上限 760：内容一长就贴着 760 顶格，
++    // 而实际内容没这么高，多出来的那片白就一直留着（量高度只允许修正两次，没机会收回来）。
++    val estimate = 120 + html.length * 0.028
++    return estimate.toInt().coerceIn(120, 620)
 +}
 +
 +/**
@@ -8015,12 +8019,15 @@ index 0000000..c9174cd
 +                    gate.last = h
 +                    // 最多改两次：第一次是文字排好，第二次是图片下来。
 +                    // 之后无论再报什么尺寸都不动——再动就是闪。
-+                    if (fixCount < 2 && kotlin.math.abs(h - heightDp) >= 4) {
++                    // 修正次数放宽到 4：图片晚加载的时候，前两次容易量歪
++                    if (fixCount < 4 && kotlin.math.abs(h - heightDp) >= 4) {
 +                        heightDp = h
 +                        fixCount++
 +                    }
 +                    measured = true
-+                    if (fixCount <= 1) writeHeight(heightKey, templateKey, h)
++                    // 存盘也放宽到前三次：第一次量的往往是"图片还没下完"的错值，
++                    // 只存第一次的话，下次打开就一上来按那个错值摆。
++                    if (fixCount <= 3) writeHeight(heightKey, templateKey, h)
 +                }
 +            }
 +        }
