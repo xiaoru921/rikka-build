@@ -3990,7 +3990,7 @@ index 0000000..dc8f74d
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
-index 45c3d83..dd29158 100644
+index 45c3d83..403c857 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 @@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
@@ -4645,20 +4645,22 @@ index 45c3d83..dd29158 100644
          var completionList by remember { mutableStateOf<ChatCompletionList?>(null) }
          val receiveContentListener = remember(
              settings.displaySetting.pasteLongTextAsFile, settings.displaySetting.pasteLongTextThreshold
-@@ -607,20 +810,54 @@ private fun TextInputRow(
+@@ -607,20 +810,59 @@ private fun TextInputRow(
              )
          }
  
 +        // 输入框文字颜色：没设颜色时直接用 LocalTextStyle（TextField 自己的默认），逐像素与改动前一致
 +        val inputTextColorSetting = settings.displaySetting.chatInputTextColor
-+        // 字号：设置里调过就用那个值，没调过用 14sp
-+        val inputFontSize = settings.displaySetting.chatInputFontSize
-+            .takeIf { it in 10..24 } ?: 14
-+        val inputTextStyle = (if (inputTextColorSetting == null) {
++        // 你打的字：跟着正文的 LocalTextStyle 走，不另外设字号
++        val inputTextStyle = if (inputTextColorSetting == null) {
 +            LocalTextStyle.current
 +        } else {
 +            LocalTextStyle.current.copy(color = Color(inputTextColorSetting))
-+        }).copy(fontSize = inputFontSize.sp)
++        }
++
++        // 提示语字号：只有这个归滑块管
++        val inputHintFontSize = settings.displaySetting.chatInputFontSize
++            .takeIf { it in 8..24 } ?: 14
 +
          TextField(
              state = state.textContent,
@@ -4688,9 +4690,12 @@ index 45c3d83..dd29158 100644
              placeholder = {
 -                Text(stringResource(R.string.chat_input_placeholder))
 +                // 设置页里填了提示语就用它，留空仍然回落到资源字符串；
-+                // 颜色跟着「提示语不透明度」走，1 时与主题默认完全一致
++                // 颜色跟着「提示语不透明度」走，1 时与主题默认完全一致。
++                // 字号跟 inputTextStyle 一致：placeholder 不会自动继承 textStyle，
++                // 不单独写就会用主题默认大小，看着比正文字还大。
 +                Text(
 +                    text = hint.ifBlank { stringResource(R.string.chat_input_placeholder) },
++                    fontSize = inputHintFontSize.sp,
 +                    color = if (hintAlpha >= 1f) {
 +                        MaterialTheme.colorScheme.onSurfaceVariant
 +                    } else {
@@ -4703,7 +4708,7 @@ index 45c3d83..dd29158 100644
              keyboardOptions = KeyboardOptions(
                  capitalization = KeyboardCapitalization.Sentences,
                  imeAction = if (settings.displaySetting.sendOnEnter) ImeAction.Send else ImeAction.Default
-@@ -636,21 +873,9 @@ private fun TextInputRow(
+@@ -636,21 +878,9 @@ private fun TextInputRow(
                  focusedContainerColor = Color.Transparent,
                  unfocusedContainerColor = Color.Transparent,
              ),
@@ -4728,7 +4733,7 @@ index 45c3d83..dd29158 100644
              leadingIcon = if (quickMessages.isNotEmpty()) {
                  {
                      QuickMessageButton(quickMessages = quickMessages, state = state)
-@@ -658,7 +883,15 @@ private fun TextInputRow(
+@@ -658,7 +888,15 @@ private fun TextInputRow(
              } else null,
          )
          if (isFullScreen) {
@@ -4745,7 +4750,7 @@ index 45c3d83..dd29158 100644
                  isFullScreen = false
              }
          }
-@@ -796,8 +1029,48 @@ private fun QuickMessageButton(
+@@ -796,8 +1034,48 @@ private fun QuickMessageButton(
  
  @Composable
  private fun FullScreenEditor(
@@ -4795,7 +4800,7 @@ index 45c3d83..dd29158 100644
      BasicAlertDialog(
          onDismissRequest = {
              onDone()
-@@ -819,40 +1092,70 @@ private fun FullScreenEditor(
+@@ -819,40 +1097,70 @@ private fun FullScreenEditor(
                      .fillMaxHeight(0.9f),
                  shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
              ) {
@@ -16578,7 +16583,7 @@ index 0000000..0c415de
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
 new file mode 100644
-index 0000000..553c78b
+index 0000000..22435bf
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
 @@ -0,0 +1,646 @@
@@ -17015,9 +17020,9 @@ index 0000000..553c78b
 +                        },
 +                    )
 +
-+                    // 输入框字号
++                    // 提示语字号（只管输入框里那行灰色提示，不影响你打的字）
 +                    item(
-+                        headlineContent = { Text("输入框字号") },
++                        headlineContent = { Text("提示语字号") },
 +                        supportingContent = {
 +                            Row(
 +                                modifier = Modifier.fillMaxWidth(),
@@ -17025,18 +17030,18 @@ index 0000000..553c78b
 +                                horizontalArrangement = Arrangement.spacedBy(8.dp),
 +                            ) {
 +                                Slider(
-+                                    value = (displaySetting.chatInputFontSize.takeIf { it in 10..24 } ?: 14).toFloat(),
++                                    value = (displaySetting.chatInputFontSize.takeIf { it in 8..24 } ?: 14).toFloat(),
 +                                    onValueChange = {
 +                                        updateDisplaySetting(
 +                                            displaySetting.copy(chatInputFontSize = it.roundToInt())
 +                                        )
 +                                    },
-+                                    valueRange = 10f..24f,
++                                    valueRange = 8f..24f,
 +                                    steps = 13,
 +                                    modifier = Modifier.weight(1f)
 +                                )
 +                                Text(
-+                                    "${displaySetting.chatInputFontSize.takeIf { it in 10..24 } ?: 14} sp"
++                                    "${displaySetting.chatInputFontSize.takeIf { it in 8..24 } ?: 14} sp"
 +                                )
 +                            }
 +                        },
