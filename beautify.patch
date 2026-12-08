@@ -7740,10 +7740,10 @@ index 11460d8..950c370 100644
                  modifier = Modifier.fillMaxSize(),
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt
 new file mode 100644
-index 0000000..cd2309f
+index 0000000..fed7eaa
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt
-@@ -0,0 +1,453 @@
+@@ -0,0 +1,461 @@
 +package me.rerere.rikkahub.ui.components.richtext
 +
 +import android.content.Context
@@ -7836,7 +7836,9 @@ index 0000000..cd2309f
 + */
 +private val templateHeightCache = android.util.LruCache<String, Int>(64)
 +
-+private fun String.templateKey(): String = take(240)
++// 模板缓存也要带版本号：它是按「前 240 个字」认模板的，
++// 同一套模板做出来的卡片全共用这一个高度。旧版本量歪的值会一直传染下去。
++private fun String.templateKey(): String = "v$HEIGHT_CACHE_VERSION:" + take(240)
 +
 +/** 画完之后的高度，按内容记着，下次一上来就按这个摆，不跳 */
 +private val htmlHeightCache = android.util.LruCache<String, Int>(128)
@@ -7882,7 +7884,13 @@ index 0000000..cd2309f
 +    runCatching { heightStore()?.edit()?.putInt(key, height)?.apply() }
 +}
 +
-+private fun String.heightKey(): String = "${length}:${hashCode()}"
++// 高度缓存的版本号。
++// 每次改了量高度的逻辑，就把这个数字 +1：key 变了，手机上那些用旧逻辑量出来的
++// 错值（比如被估成 760、底下拖一大片白的）就自动作废，重新量一遍。
++// 不加这个的话，内容一个字没改 → 哈希没变 → 永远读回那个错值，改多少代码都没用。
++private const val HEIGHT_CACHE_VERSION = 2
++
++private fun String.heightKey(): String = "v$HEIGHT_CACHE_VERSION:${length}:${hashCode()}"
 +
 +/**
 + * 一次「页面刚加载完」的测量窗口。
