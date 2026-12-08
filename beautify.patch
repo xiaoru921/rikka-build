@@ -3990,7 +3990,7 @@ index 0000000..dc8f74d
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
-index 45c3d83..c63db13 100644
+index 45c3d83..dd29158 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 @@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
@@ -4047,20 +4047,18 @@ index 45c3d83..c63db13 100644
  import androidx.compose.ui.window.DialogProperties
  import com.dokar.sonner.ToastType
  import dev.chrisbanes.haze.HazeInput
-@@ -89,7 +103,12 @@ import me.rerere.ai.provider.ModelAbility
+@@ -89,7 +103,10 @@ import me.rerere.ai.provider.ModelAbility
  import me.rerere.ai.provider.ModelType
  import me.rerere.ai.ui.UIMessagePart
  import me.rerere.asr.ASRStatus
 +import me.rerere.hugeicons.stroke.Brain02
-+import me.rerere.hugeicons.stroke.Package
-+import me.rerere.hugeicons.stroke.Package01
  import me.rerere.hugeicons.HugeIcons
 +import me.rerere.hugeicons.stroke.MagicWand01
 +import me.rerere.hugeicons.stroke.Menu01
  import me.rerere.hugeicons.stroke.Add01
  import me.rerere.hugeicons.stroke.ArrowUp02
  import me.rerere.hugeicons.stroke.Cancel01
-@@ -97,7 +116,11 @@ import me.rerere.hugeicons.stroke.Fullscreen
+@@ -97,7 +114,11 @@ import me.rerere.hugeicons.stroke.Fullscreen
  import me.rerere.hugeicons.stroke.Zap
  import me.rerere.rikkahub.R
  import me.rerere.rikkahub.data.datastore.BackgroundEffectType
@@ -4072,7 +4070,7 @@ index 45c3d83..c63db13 100644
  import me.rerere.rikkahub.data.datastore.getCurrentAssistant
  import me.rerere.rikkahub.data.datastore.getCurrentChatModel
  import me.rerere.rikkahub.data.datastore.getQuickMessagesOfAssistant
-@@ -118,6 +141,9 @@ import me.rerere.rikkahub.ui.context.LocalASRState
+@@ -118,6 +139,9 @@ import me.rerere.rikkahub.ui.context.LocalASRState
  import me.rerere.rikkahub.ui.context.LocalSettings
  import me.rerere.rikkahub.ui.context.LocalToaster
  import me.rerere.rikkahub.ui.hooks.ChatInputState
@@ -4082,13 +4080,7 @@ index 45c3d83..c63db13 100644
  import me.rerere.rikkahub.utils.SoundEffectPlayer
  import org.koin.compose.koinInject
  import kotlin.time.Duration.Companion.seconds
-@@ -150,23 +176,59 @@ fun ChatInput(
-     onStartVoiceMode: (() -> Unit)? = null,
-     voiceState: VoiceSessionState = VoiceSessionState(),
-     onStopVoiceMode: () -> Unit = {},
-+    // ✨ 面板里的两个入口：扩展管理 / 压缩历史
-+    onOpenExtensions: (() -> Unit)? = null,
-+    onOpenCompress: (() -> Unit)? = null,
+@@ -153,20 +177,53 @@ fun ChatInput(
  ) {
      val toaster = LocalToaster.current
      val assistant = settings.getCurrentAssistant()
@@ -4149,7 +4141,7 @@ index 45c3d83..c63db13 100644
      )
      val modelListState = rememberModelListState(
          modelId = assistant.chatModelId ?: settings.chatModelId,
-@@ -217,6 +279,18 @@ fun ChatInput(
+@@ -217,6 +274,18 @@ fun ChatInput(
          }
      }
  
@@ -4168,7 +4160,7 @@ index 45c3d83..c63db13 100644
      Surface(
          color = Color.Transparent,
      ) {
-@@ -224,9 +298,9 @@ fun ChatInput(
+@@ -224,9 +293,9 @@ fun ChatInput(
              modifier = modifier
                  .imePadding()
                  .navigationBarsPadding()
@@ -4181,7 +4173,7 @@ index 45c3d83..c63db13 100644
          ) {
              MessageQueuePanel(
                  state = messageQueue,
-@@ -235,172 +309,247 @@ fun ChatInput(
+@@ -235,172 +304,247 @@ fun ChatInput(
                  onFinishEdit = onFinishEditQueuedMessage,
                  onResume = onResumeMessageQueue,
              )
@@ -4416,7 +4408,7 @@ index 45c3d83..c63db13 100644
 -                                        onUpdateAssistant(assistant.copy(reasoningLevel = it))
 -                                    },
 -                                    onlyIcon = true,
-+                            // ✨ 对话设置（模型 / 扩展 / 压缩历史 / 全屏输入）
++                            // ✨ 对话设置（模型 / 全屏输入）
 +                            ActionIconButton(onClick = { showSettingsSheet = true }) {
 +                                Icon(
 +                                    imageVector = HugeIcons.MagicWand01,
@@ -4564,12 +4556,12 @@ index 45c3d83..c63db13 100644
                  }
              }
  
-@@ -411,6 +560,66 @@ fun ChatInput(
+@@ -411,6 +555,52 @@ fun ChatInput(
          state = modelListState,
          onSelect = onUpdateChatModel,
      )
 +
-+    // ✨ 面板：模型 / 扩展管理 / 压缩历史 / 全屏输入
++    // ✨ 面板：模型 / 全屏输入（扩展管理和压缩历史在 ☰ 面板里）
 +    if (showSettingsSheet) {
 +        ModalBottomSheet(onDismissRequest = { showSettingsSheet = false }) {
 +            Column(
@@ -4607,20 +4599,6 @@ index 45c3d83..c63db13 100644
 +                    modelListState.open()
 +                }
 +
-+                if (onOpenExtensions != null) {
-+                    item(HugeIcons.Package, "扩展管理", "快捷消息 / 提示词 / 技能") {
-+                        showSettingsSheet = false
-+                        onOpenExtensions()
-+                    }
-+                }
-+
-+                if (onOpenCompress != null) {
-+                    item(HugeIcons.Package01, "压缩历史", "把前面聊的压成一段摘要") {
-+                        showSettingsSheet = false
-+                        onOpenCompress()
-+                    }
-+                }
-+
 +                item(HugeIcons.Fullscreen, "全屏输入", "打开大编辑框") {
 +                    showSettingsSheet = false
 +                    fullScreenTick += 1
@@ -4631,7 +4609,7 @@ index 45c3d83..c63db13 100644
  }
  
  @Composable
-@@ -484,6 +693,15 @@ private fun TextInputRow(
+@@ -484,6 +674,15 @@ private fun TextInputRow(
      state: ChatInputState,
      completionProviders: List<ChatCompletionProvider>,
      onSendMessage: () -> Unit,
@@ -4647,7 +4625,7 @@ index 45c3d83..c63db13 100644
  ) {
      val settings = LocalSettings.current
      val filesManager: FilesManager = koinInject()
-@@ -493,7 +711,7 @@ private fun TextInputRow(
+@@ -493,7 +692,7 @@ private fun TextInputRow(
      }
  
      Column(
@@ -4656,7 +4634,7 @@ index 45c3d83..c63db13 100644
          verticalArrangement = Arrangement.spacedBy(4.dp)
      ) {
          if (state.isEditing()) {
-@@ -520,6 +738,10 @@ private fun TextInputRow(
+@@ -520,6 +719,10 @@ private fun TextInputRow(
  
          var isFocused by remember { mutableStateOf(false) }
          var isFullScreen by remember { mutableStateOf(false) }
@@ -4667,7 +4645,7 @@ index 45c3d83..c63db13 100644
          var completionList by remember { mutableStateOf<ChatCompletionList?>(null) }
          val receiveContentListener = remember(
              settings.displaySetting.pasteLongTextAsFile, settings.displaySetting.pasteLongTextThreshold
-@@ -607,20 +829,54 @@ private fun TextInputRow(
+@@ -607,20 +810,54 @@ private fun TextInputRow(
              )
          }
  
@@ -4725,7 +4703,7 @@ index 45c3d83..c63db13 100644
              keyboardOptions = KeyboardOptions(
                  capitalization = KeyboardCapitalization.Sentences,
                  imeAction = if (settings.displaySetting.sendOnEnter) ImeAction.Send else ImeAction.Default
-@@ -636,21 +892,9 @@ private fun TextInputRow(
+@@ -636,21 +873,9 @@ private fun TextInputRow(
                  focusedContainerColor = Color.Transparent,
                  unfocusedContainerColor = Color.Transparent,
              ),
@@ -4750,7 +4728,7 @@ index 45c3d83..c63db13 100644
              leadingIcon = if (quickMessages.isNotEmpty()) {
                  {
                      QuickMessageButton(quickMessages = quickMessages, state = state)
-@@ -658,7 +902,15 @@ private fun TextInputRow(
+@@ -658,7 +883,15 @@ private fun TextInputRow(
              } else null,
          )
          if (isFullScreen) {
@@ -4767,7 +4745,7 @@ index 45c3d83..c63db13 100644
                  isFullScreen = false
              }
          }
-@@ -796,8 +1048,48 @@ private fun QuickMessageButton(
+@@ -796,8 +1029,48 @@ private fun QuickMessageButton(
  
  @Composable
  private fun FullScreenEditor(
@@ -4817,7 +4795,7 @@ index 45c3d83..c63db13 100644
      BasicAlertDialog(
          onDismissRequest = {
              onDone()
-@@ -819,40 +1111,70 @@ private fun FullScreenEditor(
+@@ -819,40 +1092,70 @@ private fun FullScreenEditor(
                      .fillMaxHeight(0.9f),
                  shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
              ) {
@@ -12386,7 +12364,7 @@ index 6f7f137..57776cb 100644
 +}
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-index 5460f45..47d4385 100644
+index 5460f45..b221bbe 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 @@ -2,9 +2,11 @@ package me.rerere.rikkahub.ui.pages.chat
@@ -12526,7 +12504,7 @@ index 5460f45..47d4385 100644
      val attachmentPickerActions = rememberChatAttachmentPickerActions(
          inputState = inputState,
          setting = setting,
-@@ -307,218 +332,259 @@ private fun ChatPageContent(
+@@ -307,218 +332,253 @@ private fun ChatPageContent(
  
      TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
  
@@ -12751,12 +12729,6 @@ index 5460f45..47d4385 100644
 +                        onMoreClick = {
 +                            showFilesSheet = true
 +                        },
-+                        onOpenExtensions = {
-+                            showInjectionSheet = true
-+                        },
-+                        onOpenCompress = {
-+                            showCompressDialog = true
-+                        },
 +                    )
 +                }
 +                // 这里不垫任何颜色：保持透明，缝隙处透出来的是聊天背景图（这正是你要的）。
@@ -12969,7 +12941,7 @@ index 5460f45..47d4385 100644
              )
          }
  
-@@ -531,6 +597,8 @@ private fun ChatPageContent(
+@@ -531,6 +591,8 @@ private fun ChatPageContent(
                  vm = vm,
                  attachmentPickerActions = attachmentPickerActions,
                  onStartVoiceMode = onStartVoiceMode,
@@ -12978,7 +12950,7 @@ index 5460f45..47d4385 100644
                  onDismiss = { showFilesSheet = false },
              )
          }
-@@ -546,6 +614,9 @@ private fun ChatFilesPickerSheet(
+@@ -546,6 +608,9 @@ private fun ChatFilesPickerSheet(
      vm: ChatVM,
      attachmentPickerActions: ChatAttachmentPickerActions,
      onStartVoiceMode: () -> Unit,
@@ -12988,7 +12960,7 @@ index 5460f45..47d4385 100644
      onDismiss: () -> Unit,
  ) {
      val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-@@ -593,6 +664,8 @@ private fun ChatFilesPickerSheet(
+@@ -593,6 +658,8 @@ private fun ChatFilesPickerSheet(
                  vm.updateConversation(it)
                  vm.saveConversationAsync()
              },
@@ -12997,7 +12969,7 @@ index 5460f45..47d4385 100644
              showInjectionSheet = showInjectionSheet,
              onShowInjectionSheetChange = { showInjectionSheet = it },
              showCompressDialog = showCompressDialog,
-@@ -622,6 +695,7 @@ private fun ChatFilesPickerSheet(
+@@ -622,6 +689,7 @@ private fun ChatFilesPickerSheet(
  private fun TopBar(
      settings: Settings,
      conversation: Conversation,
@@ -13005,7 +12977,7 @@ index 5460f45..47d4385 100644
      drawerState: DrawerState,
      bigScreen: Boolean,
      previewMode: Boolean,
-@@ -636,6 +710,16 @@ private fun TopBar(
+@@ -636,6 +704,16 @@ private fun TopBar(
      }
  
      TopAppBar(
@@ -13022,7 +12994,7 @@ index 5460f45..47d4385 100644
          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
          navigationIcon = {
              if (!bigScreen) {
-@@ -660,6 +744,8 @@ private fun TopBar(
+@@ -660,6 +738,8 @@ private fun TopBar(
                  },
                  color = Color.Transparent,
              ) {
@@ -13031,7 +13003,7 @@ index 5460f45..47d4385 100644
                  Column {
                      val assistant = settings.getCurrentAssistant()
                      val model = settings.getCurrentChatModel()
-@@ -667,7 +753,7 @@ private fun TopBar(
+@@ -667,7 +747,7 @@ private fun TopBar(
                      Text(
                          text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                          maxLines = 1,
@@ -13040,7 +13012,7 @@ index 5460f45..47d4385 100644
                          overflow = TextOverflow.Ellipsis,
                      )
                      if (model != null && provider != null) {
-@@ -676,9 +762,7 @@ private fun TopBar(
+@@ -676,9 +756,7 @@ private fun TopBar(
                              overflow = TextOverflow.Ellipsis,
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
