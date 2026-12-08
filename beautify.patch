@@ -3988,7 +3988,7 @@ index 0000000..dc8f74d
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
-index 45c3d83..a5e8cf8 100644
+index 45c3d83..25f91a2 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 @@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
@@ -4009,8 +4009,11 @@ index 45c3d83..a5e8cf8 100644
  import androidx.compose.foundation.layout.Box
  import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.Row
-@@ -40,6 +44,8 @@ import androidx.compose.material3.BasicAlertDialog
+@@ -38,8 +42,11 @@ import androidx.compose.foundation.text.KeyboardOptions
+ import androidx.compose.foundation.text.input.TextFieldLineLimits
+ import androidx.compose.material3.BasicAlertDialog
  import androidx.compose.material3.DropdownMenu
++import androidx.compose.material3.HorizontalDivider
  import androidx.compose.material3.Icon
  import androidx.compose.material3.IconButton
 +import androidx.compose.material3.LocalContentColor
@@ -4018,10 +4021,11 @@ index 45c3d83..a5e8cf8 100644
  import androidx.compose.material3.MaterialTheme
  import androidx.compose.material3.Surface
  import androidx.compose.material3.Text
-@@ -56,9 +62,11 @@ import androidx.compose.runtime.setValue
+@@ -56,9 +63,12 @@ import androidx.compose.runtime.setValue
  import androidx.compose.runtime.snapshotFlow
  import androidx.compose.ui.Alignment
  import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.drawBehind
 +import androidx.compose.ui.draw.alpha
  import androidx.compose.ui.draw.clip
  import androidx.compose.ui.focus.onFocusChanged
@@ -4030,7 +4034,15 @@ index 45c3d83..a5e8cf8 100644
  import androidx.compose.ui.hapticfeedback.HapticFeedbackType
  import androidx.compose.ui.platform.LocalFocusManager
  import androidx.compose.ui.platform.LocalHapticFeedback
-@@ -90,6 +98,8 @@ import me.rerere.ai.provider.ModelType
+@@ -70,6 +80,7 @@ import androidx.compose.ui.text.input.ImeAction
+ import androidx.compose.ui.text.input.KeyboardCapitalization
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
+ import androidx.compose.ui.window.DialogProperties
+ import com.dokar.sonner.ToastType
+ import dev.chrisbanes.haze.HazeInput
+@@ -90,6 +101,8 @@ import me.rerere.ai.provider.ModelType
  import me.rerere.ai.ui.UIMessagePart
  import me.rerere.asr.ASRStatus
  import me.rerere.hugeicons.HugeIcons
@@ -4039,7 +4051,7 @@ index 45c3d83..a5e8cf8 100644
  import me.rerere.hugeicons.stroke.Add01
  import me.rerere.hugeicons.stroke.ArrowUp02
  import me.rerere.hugeicons.stroke.Cancel01
-@@ -97,7 +107,11 @@ import me.rerere.hugeicons.stroke.Fullscreen
+@@ -97,7 +110,11 @@ import me.rerere.hugeicons.stroke.Fullscreen
  import me.rerere.hugeicons.stroke.Zap
  import me.rerere.rikkahub.R
  import me.rerere.rikkahub.data.datastore.BackgroundEffectType
@@ -4051,7 +4063,7 @@ index 45c3d83..a5e8cf8 100644
  import me.rerere.rikkahub.data.datastore.getCurrentAssistant
  import me.rerere.rikkahub.data.datastore.getCurrentChatModel
  import me.rerere.rikkahub.data.datastore.getQuickMessagesOfAssistant
-@@ -118,6 +132,9 @@ import me.rerere.rikkahub.ui.context.LocalASRState
+@@ -118,6 +135,9 @@ import me.rerere.rikkahub.ui.context.LocalASRState
  import me.rerere.rikkahub.ui.context.LocalSettings
  import me.rerere.rikkahub.ui.context.LocalToaster
  import me.rerere.rikkahub.ui.hooks.ChatInputState
@@ -4061,7 +4073,7 @@ index 45c3d83..a5e8cf8 100644
  import me.rerere.rikkahub.utils.SoundEffectPlayer
  import org.koin.compose.koinInject
  import kotlin.time.Duration.Companion.seconds
-@@ -153,20 +170,48 @@ fun ChatInput(
+@@ -153,20 +173,49 @@ fun ChatInput(
  ) {
      val toaster = LocalToaster.current
      val assistant = settings.getCurrentAssistant()
@@ -4104,20 +4116,21 @@ index 45c3d83..a5e8cf8 100644
 -    val themeShape = MaterialTheme.shapes.largeIncreased
 +    // 比主题默认再小一圈，整体显得薄一些。
 +    // 主题的 topStart 是 CornerSize 不是 Dp，不能直接拿来做除法，这里直接给固定圆角。
-+    // 圆角收小：原来 22dp 太圆，看着鼓；14 跟里面输入框那个一致
++    // 没有外框：整个输入区就是透明的一条，只有图标和文字。
++    // 以前这里有一圈底色 + 圆角，看着像个"盒子"；现在学酒馆那种，直接贴在页面上。
      val containerShape = RoundedCornerShape(
 -        topStart = themeShape.topStart,
 -        topEnd = themeShape.topEnd,
 -        bottomEnd = themeShape.bottomEnd,
 -        bottomStart = themeShape.bottomStart,
-+        topStart = 16.dp,
-+        topEnd = 16.dp,
-+        bottomEnd = 16.dp,
-+        bottomStart = 16.dp,
++        topStart = 0.dp,
++        topEnd = 0.dp,
++        bottomEnd = 0.dp,
++        bottomStart = 0.dp,
      )
      val modelListState = rememberModelListState(
          modelId = assistant.chatModelId ?: settings.chatModelId,
-@@ -217,6 +262,18 @@ fun ChatInput(
+@@ -217,6 +266,18 @@ fun ChatInput(
          }
      }
  
@@ -4136,7 +4149,7 @@ index 45c3d83..a5e8cf8 100644
      Surface(
          color = Color.Transparent,
      ) {
-@@ -224,9 +281,9 @@ fun ChatInput(
+@@ -224,9 +285,9 @@ fun ChatInput(
              modifier = modifier
                  .imePadding()
                  .navigationBarsPadding()
@@ -4149,8 +4162,25 @@ index 45c3d83..a5e8cf8 100644
          ) {
              MessageQueuePanel(
                  state = messageQueue,
-@@ -240,167 +297,230 @@ fun ChatInput(
+@@ -235,172 +296,247 @@ fun ChatInput(
+                 onFinishEdit = onFinishEditQueuedMessage,
+                 onResume = onResumeMessageQueue,
+             )
++            // 顶部横线的颜色：drawBehind 里面不是 Composable 作用域，得在外面取好
++            val topLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+             Surface(
+                 modifier = Modifier
                      .fillMaxWidth()
++                    // 顶部一条横线：酒馆那个输入区就是这样——上面一条线，左右下都贴屏幕边。
++                    // 用 drawBehind 画，不占布局空间，也不会跟里面的内容叠。
++                    .drawBehind {
++                        drawLine(
++                            color = topLineColor,
++                            start = androidx.compose.ui.geometry.Offset(0f, 0f),
++                            end = androidx.compose.ui.geometry.Offset(size.width, 0f),
++                            strokeWidth = 1.dp.toPx(),
++                        )
++                    }
                      .clip(containerShape)
                      .then(
 -                        if (settings.displaySetting.enableBlurEffect) {
@@ -4228,14 +4258,9 @@ index 45c3d83..a5e8cf8 100644
                  tonalElevation = 0.dp,
 -                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
 -                color = if (settings.displaySetting.enableBlurEffect) Color.Transparent else hazeTintColor,
-+                border = surfaceMaterialBorder(
-+                    material = surfaceMaterial,
-+                    fallback = BorderStroke(
-+                        1.dp,
-+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-+                    ),
-+                ),
-+                color = inputContainerColor,
++                border = null,
++                // 浅底：像酒馆那样是一块贴着屏幕底的浅色区域，不是完全透明
++                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
              ) {
 -                Column(
 -                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -4283,7 +4308,11 @@ index 45c3d83..a5e8cf8 100644
 -                        state = state,
 -                        completionProviders = completionProviders,
 -                        onSendMessage = { sendMessage() },
--                    )
++                    // 顶部一条分隔线：酒馆那个输入区就是这样——上面一条线，左右下都贴屏幕边
++                    HorizontalDivider(
++                        thickness = 1.dp,
++                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
+                     )
 -
 -                    Row(
 -                        modifier = Modifier
@@ -4317,7 +4346,7 @@ index 45c3d83..a5e8cf8 100644
 -                            horizontalArrangement = Arrangement.spacedBy(2.dp)
 +                                .fillMaxWidth()
 +                                .padding(horizontal = 4.dp),
-+                            verticalAlignment = Alignment.Bottom,
++                            verticalAlignment = Alignment.CenterVertically,
 +                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                          ) {
 -                            // Model Picker
@@ -4408,7 +4437,7 @@ index 45c3d83..a5e8cf8 100644
 +                            val edgeColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
 +                            Canvas(
 +                                modifier = Modifier
-+                                    .padding(bottom = 12.dp, start = 2.dp, end = 4.dp)
++                                    .padding(start = 2.dp, end = 4.dp)
 +                                    .size(12.dp)
 +                            ) {
 +                                val sw = 1.3.dp.toPx()
@@ -4516,7 +4545,7 @@ index 45c3d83..a5e8cf8 100644
                  }
              }
  
-@@ -484,6 +604,13 @@ private fun TextInputRow(
+@@ -484,6 +620,13 @@ private fun TextInputRow(
      state: ChatInputState,
      completionProviders: List<ChatCompletionProvider>,
      onSendMessage: () -> Unit,
@@ -4530,7 +4559,7 @@ index 45c3d83..a5e8cf8 100644
  ) {
      val settings = LocalSettings.current
      val filesManager: FilesManager = koinInject()
-@@ -493,7 +620,7 @@ private fun TextInputRow(
+@@ -493,7 +636,7 @@ private fun TextInputRow(
      }
  
      Column(
@@ -4539,17 +4568,18 @@ index 45c3d83..a5e8cf8 100644
          verticalArrangement = Arrangement.spacedBy(4.dp)
      ) {
          if (state.isEditing()) {
-@@ -607,20 +734,51 @@ private fun TextInputRow(
+@@ -607,20 +750,52 @@ private fun TextInputRow(
              )
          }
  
 +        // 输入框文字颜色：没设颜色时直接用 LocalTextStyle（TextField 自己的默认），逐像素与改动前一致
 +        val inputTextColorSetting = settings.displaySetting.chatInputTextColor
-+        val inputTextStyle = if (inputTextColorSetting == null) {
++        // 字号跟正文一致：原来输入框自己一个尺寸，跟上面的正文一比就显大
++        val inputTextStyle = (if (inputTextColorSetting == null) {
 +            LocalTextStyle.current
 +        } else {
 +            LocalTextStyle.current.copy(color = Color(inputTextColorSetting))
-+        }
++        }).copy(fontSize = 14.sp)
 +
          TextField(
              state = state.textContent,
@@ -4563,9 +4593,9 @@ index 45c3d83..a5e8cf8 100644
 +                // 有自定义值时也在 40..56 之间收着，不让它再撑高
 +                .then(
 +                    if (minHeightDp > 0) {
-+                        Modifier.heightIn(min = minHeightDp.coerceIn(36, 44).dp)
++                        Modifier.heightIn(min = minHeightDp.coerceIn(30, 40).dp)
 +                    } else {
-+                        Modifier.heightIn(min = 36.dp)
++                        Modifier.heightIn(min = 30.dp)
 +                    }
 +                )
                  .testTag("chat_input")
@@ -4594,7 +4624,7 @@ index 45c3d83..a5e8cf8 100644
              keyboardOptions = KeyboardOptions(
                  capitalization = KeyboardCapitalization.Sentences,
                  imeAction = if (settings.displaySetting.sendOnEnter) ImeAction.Send else ImeAction.Default
-@@ -636,21 +794,9 @@ private fun TextInputRow(
+@@ -636,21 +811,9 @@ private fun TextInputRow(
                  focusedContainerColor = Color.Transparent,
                  unfocusedContainerColor = Color.Transparent,
              ),
@@ -4619,7 +4649,7 @@ index 45c3d83..a5e8cf8 100644
              leadingIcon = if (quickMessages.isNotEmpty()) {
                  {
                      QuickMessageButton(quickMessages = quickMessages, state = state)
-@@ -658,7 +804,15 @@ private fun TextInputRow(
+@@ -658,7 +821,15 @@ private fun TextInputRow(
              } else null,
          )
          if (isFullScreen) {
@@ -4636,7 +4666,7 @@ index 45c3d83..a5e8cf8 100644
                  isFullScreen = false
              }
          }
-@@ -796,8 +950,48 @@ private fun QuickMessageButton(
+@@ -796,8 +967,48 @@ private fun QuickMessageButton(
  
  @Composable
  private fun FullScreenEditor(
@@ -4686,7 +4716,7 @@ index 45c3d83..a5e8cf8 100644
      BasicAlertDialog(
          onDismissRequest = {
              onDone()
-@@ -819,40 +1013,70 @@ private fun FullScreenEditor(
+@@ -819,40 +1030,70 @@ private fun FullScreenEditor(
                      .fillMaxHeight(0.9f),
                  shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
              ) {
