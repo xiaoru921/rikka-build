@@ -7208,7 +7208,7 @@ index a18dd69..e144eaf 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..f65197b 100644
+index 20f0c33..5e269ce 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 @@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ColumnScope
@@ -7499,9 +7499,8 @@ index 20f0c33..f65197b 100644
 +                            modifier = Modifier.size(19.dp)
                          )
                          Text(
--                            text = stringResource(R.string.render_with_webview),
+                             text = stringResource(R.string.render_with_webview),
 -                            style = MaterialTheme.typography.titleMedium,
-+                            text = stringResource(R.string.web_view_preview),
 +                            style = MaterialTheme.typography.bodyMedium,
                          )
                      }
