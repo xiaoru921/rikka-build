@@ -7963,7 +7963,7 @@ index b66320e..20e4ff5 100644
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageBranch.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageBranch.kt
-index 0ebada4..8096833 100644
+index 0ebada4..68eea7f 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageBranch.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageBranch.kt
 @@ -32,7 +32,7 @@ fun ChatMessageBranchSelector(
@@ -7971,39 +7971,10 @@ index 0ebada4..8096833 100644
          modifier = modifier,
          verticalAlignment = Alignment.CenterVertically,
 -        horizontalArrangement = Arrangement.spacedBy(8.dp),
-+        horizontalArrangement = Arrangement.spacedBy(1.dp),
++        horizontalArrangement = Arrangement.spacedBy(2.dp),
      ) {
          if (node.messages.size > 1) {
              val actionColor = MaterialTheme.colorScheme.onSurfaceVariant
-@@ -56,14 +56,14 @@ fun ChatMessageBranchSelector(
-                             }
-                         }
-                     )
--                    .padding(8.dp)
--                    .size(16.dp),
-+                    .padding(2.dp)
-+                    .size(11.dp),
-                 tint = actionColor
-             )
- 
-             Text(
-                 text = "${node.selectIndex + 1}/${node.messages.size}",
--                style = MaterialTheme.typography.bodySmall,
-+                style = MaterialTheme.typography.labelSmall,
-                 color = actionColor
-             )
- 
-@@ -86,8 +86,8 @@ fun ChatMessageBranchSelector(
-                             }
-                         }
-                     )
--                    .padding(8.dp)
--                    .size(16.dp),
-+                    .padding(2.dp)
-+                    .size(11.dp),
-                 tint = actionColor
-             )
-         }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageNerdLine.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageNerdLine.kt
 index 7e6ad21..2f1dc4a 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageNerdLine.kt
