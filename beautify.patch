@@ -6451,7 +6451,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..e144eaf 100644
+index a18dd69..ca9f36e 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,6 +10,7 @@ import androidx.compose.animation.slideOutVertically
@@ -6548,7 +6548,16 @@ index a18dd69..e144eaf 100644
  import me.rerere.rikkahub.utils.openUrl
  import me.rerere.rikkahub.utils.urlDecode
  import java.util.Locale
-@@ -117,14 +145,48 @@ fun ChatMessage(
+@@ -100,6 +128,8 @@ import kotlin.time.Duration.Companion.milliseconds
+ @Composable
+ fun ChatMessage(
+     node: MessageNode,
++    // 切换这条消息的版本（< 3/3 >）时回调，把新的 selectIndex 传回去
++    onUpdateNode: (MessageNode) -> Unit = {},
+     modifier: Modifier = Modifier,
+     loading: Boolean = false,
+     model: Model? = null,
+@@ -117,14 +147,48 @@ fun ChatMessage(
      onClearTranslation: (UIMessage) -> Unit = {},
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
@@ -6601,7 +6610,7 @@ index a18dd69..e144eaf 100644
      )
      var showActionsSheet by remember { mutableStateOf(false) }
      var showSelectCopySheet by remember { mutableStateOf(false) }
-@@ -133,49 +195,147 @@ fun ChatMessage(
+@@ -133,49 +197,156 @@ fun ChatMessage(
      val colorScheme = MaterialTheme.colorScheme
      Column(
          modifier = modifier.fillMaxWidth(),
@@ -6694,6 +6703,15 @@ index a18dd69..e144eaf 100644
 +                                    color = LocalContentColor.current.copy(alpha = 0.72f),
 +                                )
 +                            }
++                            // 多版本切换 < 3/3 >：重新生成过的消息才有。
++                            // 原来它待在正文底下那排图标里，那排收进 ⋯ 之后它没地方去了。
++                            // 放在这儿正好——跟楼层、耗时、token 一样，都是"这条消息的元信息"。
++                            if (node.messages.size > 1) {
++                                ChatMessageBranchSelector(
++                                    node = node,
++                                    onUpdate = onUpdateNode,
++                                )
++                            }
 +                        }
 +                    }
 +                    // 头部右侧两个小符号：… 和 ✎
@@ -6784,7 +6802,7 @@ index a18dd69..e144eaf 100644
              }
          }
  
-@@ -247,7 +407,24 @@ fun ChatMessage(
+@@ -247,7 +418,24 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -6810,7 +6828,7 @@ index a18dd69..e144eaf 100644
          )
      }
  
-@@ -261,6 +438,156 @@ fun ChatMessage(
+@@ -261,6 +449,156 @@ fun ChatMessage(
      }
  }
  
@@ -6967,7 +6985,7 @@ index a18dd69..e144eaf 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +600,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +611,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -6978,7 +6996,7 @@ index a18dd69..e144eaf 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +611,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +622,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7014,7 +7032,7 @@ index a18dd69..e144eaf 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -324,7 +683,11 @@ private fun MessagePartsBlock(
+@@ -324,7 +694,11 @@ private fun MessagePartsBlock(
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7027,7 +7045,7 @@ index a18dd69..e144eaf 100644
                          ),
                      ) { step ->
                          when (step) {
-@@ -365,52 +728,126 @@ private fun MessagePartsBlock(
+@@ -365,52 +739,126 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7186,7 +7204,7 @@ index a18dd69..e144eaf 100644
                                  }
                              }
                          }
-@@ -420,10 +857,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +868,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -12437,7 +12455,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..57776cb 100644
+index 6f7f137..629efbc 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -12515,7 +12533,7 @@ index 6f7f137..57776cb 100644
                      ListSelectableItem(
                          key = node.id,
                          onSelectChange = {
-@@ -329,42 +359,50 @@ private fun ChatListNormal(
+@@ -329,42 +359,51 @@ private fun ChatListNormal(
                          selectedKeys = selectedItems,
                          enabled = selecting,
                      ) {
@@ -12559,6 +12577,7 @@ index 6f7f137..57776cb 100644
 +                        CompositionLocalProvider(LocalChatHazeState provides hazeState) {
 +                            ChatMessage(
 +                                node = node,
++                                onUpdateNode = onUpdateMessage,
 +                                // 楼层一直是连续的：第几条就是第几楼。
 +                                // 压缩只是在中间插了一条摘要，楼层照样从头排到尾，
 +                                // 这样"最后一楼是第几"就能看出这个对话一共聊了多少。
@@ -12602,7 +12621,7 @@ index 6f7f137..57776cb 100644
                      }
                  }
              }
-@@ -603,6 +641,9 @@ private fun ChatListPreview(
+@@ -603,6 +642,9 @@ private fun ChatListPreview(
      onJumpToMessage: (Int) -> Unit
  ) {
      var searchQuery by remember { mutableStateOf("") }
@@ -12612,7 +12631,7 @@ index 6f7f137..57776cb 100644
  
      // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
      val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-@@ -617,8 +658,9 @@ private fun ChatListPreview(
+@@ -617,8 +659,9 @@ private fun ChatListPreview(
      Column(
          modifier = Modifier
              .padding(top = innerPadding.calculateTopPadding())
@@ -12624,7 +12643,7 @@ index 6f7f137..57776cb 100644
      ) {
          // 搜索框
          OutlinedTextField(
-@@ -673,9 +715,19 @@ private fun ChatListPreview(
+@@ -673,9 +716,19 @@ private fun ChatListPreview(
                          ),
                      horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                  ) {
@@ -12645,7 +12664,7 @@ index 6f7f137..57776cb 100644
                      ) {
                          Row(
                              modifier = Modifier
-@@ -846,4 +898,4 @@ private fun BoxScope.MessageJumper(
+@@ -846,4 +899,4 @@ private fun BoxScope.MessageJumper(
              }
          }
      }
