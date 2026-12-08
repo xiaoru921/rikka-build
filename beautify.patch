@@ -6451,7 +6451,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..ca9f36e 100644
+index a18dd69..b275094 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,6 +10,7 @@ import androidx.compose.animation.slideOutVertically
@@ -6610,7 +6610,7 @@ index a18dd69..ca9f36e 100644
      )
      var showActionsSheet by remember { mutableStateOf(false) }
      var showSelectCopySheet by remember { mutableStateOf(false) }
-@@ -133,49 +197,156 @@ fun ChatMessage(
+@@ -133,49 +197,147 @@ fun ChatMessage(
      val colorScheme = MaterialTheme.colorScheme
      Column(
          modifier = modifier.fillMaxWidth(),
@@ -6679,8 +6679,8 @@ index a18dd69..ca9f36e 100644
 +                    if (messageIndex > 0 || metaElapsedSeconds != null || metaCompletionTokens != null) {
 +                        Row(
 +                            verticalAlignment = Alignment.CenterVertically,
-+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-+                            modifier = Modifier.padding(start = 8.dp),
++                            horizontalArrangement = Arrangement.spacedBy(5.dp),
++                            modifier = Modifier.padding(start = 6.dp),
 +                        ) {
 +                            if (messageIndex > 0) {
 +                                Text(
@@ -6701,15 +6701,6 @@ index a18dd69..ca9f36e 100644
 +                                    text = "${tk}t",
 +                                    style = MaterialTheme.typography.labelSmall,
 +                                    color = LocalContentColor.current.copy(alpha = 0.72f),
-+                                )
-+                            }
-+                            // 多版本切换 < 3/3 >：重新生成过的消息才有。
-+                            // 原来它待在正文底下那排图标里，那排收进 ⋯ 之后它没地方去了。
-+                            // 放在这儿正好——跟楼层、耗时、token 一样，都是"这条消息的元信息"。
-+                            if (node.messages.size > 1) {
-+                                ChatMessageBranchSelector(
-+                                    node = node,
-+                                    onUpdate = onUpdateNode,
 +                                )
 +                            }
 +                        }
@@ -6802,6 +6793,24 @@ index a18dd69..ca9f36e 100644
              }
          }
  
+@@ -202,7 +364,16 @@ fun ChatMessage(
+                         showActionsSheet = true
+                     },
+                     onTranslate = onTranslate,
+-                    onClearTranslation = onClearTranslation
++                    onClearTranslation = onClearTranslation,
++                    onExcerpt = {
++                        val textContent = message.parts
++                            .filterIsInstance<UIMessagePart.Text>()
++                            .joinToString("\n\n") { it.text }
++                            .trim()
++                        if (textContent.isNotBlank()) {
++                            navController.navigate(Screen.ExcerptEditor(text = textContent))
++                        }
++                    },
+                 )
+             }
+         }
 @@ -247,7 +418,24 @@ fun ChatMessage(
              },
              onDismissRequest = {
@@ -7226,20 +7235,29 @@ index a18dd69..ca9f36e 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..1986f24 100644
+index 20f0c33..5ed9aa0 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.Column
+@@ -8,13 +8,18 @@ import androidx.compose.foundation.layout.Column
  import androidx.compose.foundation.layout.ColumnScope
  import androidx.compose.foundation.layout.FlowRow
  import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.width
 +import androidx.compose.foundation.layout.fillMaxHeight
  import androidx.compose.foundation.layout.fillMaxWidth
 +import androidx.compose.foundation.layout.height
  import androidx.compose.foundation.layout.padding
  import androidx.compose.foundation.layout.size
  import androidx.compose.foundation.shape.CircleShape
-@@ -47,6 +49,7 @@ import me.rerere.hugeicons.stroke.Edit01
+ import androidx.compose.material3.Card
+ import androidx.compose.material3.CardDefaults
+ import androidx.compose.material3.Icon
++import androidx.compose.material3.IconButton
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.ModalBottomSheet
+ import androidx.compose.material3.ProvideTextStyle
+@@ -47,6 +52,7 @@ import me.rerere.hugeicons.stroke.Edit01
  import me.rerere.hugeicons.stroke.FavouriteCircle
  import me.rerere.hugeicons.stroke.GitFork
  import me.rerere.hugeicons.stroke.MoreVertical
@@ -7247,7 +7265,7 @@ index 20f0c33..1986f24 100644
  import me.rerere.hugeicons.stroke.Refresh03
  import me.rerere.hugeicons.stroke.Share04
  import me.rerere.hugeicons.stroke.StopCircle
-@@ -54,15 +57,18 @@ import me.rerere.hugeicons.stroke.TextSelection
+@@ -54,15 +60,18 @@ import me.rerere.hugeicons.stroke.TextSelection
  import me.rerere.hugeicons.stroke.Translate
  import me.rerere.hugeicons.stroke.VolumeHigh
  import me.rerere.hugeicons.stroke.WebDesign01
@@ -7266,7 +7284,12 @@ index 20f0c33..1986f24 100644
  import me.rerere.rikkahub.utils.toMessageTimeString
  import java.util.Locale
  
-@@ -78,6 +84,7 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -75,9 +84,12 @@ fun ColumnScope.ChatMessageActionButtons(
+     onOpenActionSheet: () -> Unit,
+     onTranslate: ((UIMessage, Locale) -> Unit)? = null,
+     onClearTranslation: (UIMessage) -> Unit = {},
++    // 做书摘（放到这一排里）
++    onExcerpt: (() -> Unit)? = null,
  ) {
      val context = LocalContext.current
      val settings = LocalSettings.current
@@ -7274,16 +7297,23 @@ index 20f0c33..1986f24 100644
      var isPendingDelete by remember { mutableStateOf(false) }
      var showTranslateDialog by remember { mutableStateOf(false) }
      var showRegenerateConfirm by remember { mutableStateOf(false) }
-@@ -89,126 +96,10 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -89,124 +101,61 @@ fun ColumnScope.ChatMessageActionButtons(
          }
      }
  
 -    FlowRow(
 -        horizontalArrangement = Arrangement.spacedBy(8.dp),
 -        itemVerticalAlignment = Alignment.CenterVertically,
--    ) {
--        val actionIconColor = MaterialTheme.colorScheme.onSurfaceVariant
--
++    // 消息下面这一排：只留最常用的四项。
++    // 其余（翻译 / 编辑 / 分享 / 分支 / 收藏 / 删除）都在 ⋯ 里。
++    // 版本切换 < 1/2 > 也放这儿——放头部会把名字和时间挤掉。
++    Row(
++        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
++        verticalAlignment = Alignment.CenterVertically,
++        horizontalArrangement = Arrangement.spacedBy(2.dp),
+     ) {
+         val actionIconColor = MaterialTheme.colorScheme.onSurfaceVariant
+ 
 -        Icon(
 -            imageVector = HugeIcons.Copy01,
 -            contentDescription = stringResource(R.string.copy),
@@ -7311,12 +7341,29 @@ index 20f0c33..1986f24 100644
 -                .size(16.dp),
 -            tint = actionIconColor
 -        )
--
++        // 复制
++        IconButton(
++            onClick = { context.copyMessageToClipboard(message) },
++            modifier = Modifier.size(32.dp),
++        ) {
++            Icon(
++                imageVector = HugeIcons.Copy01,
++                contentDescription = stringResource(R.string.copy),
++                modifier = Modifier.size(16.dp),
++                tint = actionIconColor,
++            )
++        }
+ 
 -        if (message.role == MessageRole.ASSISTANT) {
 -            val tts = LocalTTSState.current
 -            val isSpeaking by tts.isSpeaking.collectAsState()
 -            val isAvailable by tts.isAvailable.collectAsState()
--            Icon(
++        // 重新生成
++        IconButton(
++            onClick = { onRegenerate() },
++            modifier = Modifier.size(32.dp),
++        ) {
+             Icon(
 -                imageVector = if (isSpeaking) HugeIcons.StopCircle else HugeIcons.VolumeHigh,
 -                contentDescription = stringResource(R.string.tts),
 -                modifier = Modifier
@@ -7344,11 +7391,22 @@ index 20f0c33..1986f24 100644
 -                    .padding(8.dp)
 -                    .size(16.dp),
 -                tint = if (isAvailable) actionIconColor else actionIconColor.copy(alpha = 0.38f)
--            )
--
++                imageVector = HugeIcons.Refresh03,
++                contentDescription = stringResource(R.string.regenerate),
++                modifier = Modifier.size(16.dp),
++                tint = actionIconColor,
+             )
++        }
+ 
 -            // Translation button
 -            if (onTranslate != null) {
--                Icon(
++        // 做书摘
++        onExcerpt?.let {
++            IconButton(
++                onClick = { it() },
++                modifier = Modifier.size(32.dp),
++            ) {
+                 Icon(
 -                    imageVector = HugeIcons.Translate,
 -                    contentDescription = stringResource(R.string.translate),
 -                    modifier = Modifier
@@ -7363,10 +7421,14 @@ index 20f0c33..1986f24 100644
 -                        .padding(8.dp)
 -                        .size(16.dp),
 -                    tint = actionIconColor
--                )
--            }
--        }
--
++                    imageVector = HugeIcons.QuillWrite01,
++                    contentDescription = "做书摘",
++                    modifier = Modifier.size(16.dp),
++                    tint = actionIconColor,
+                 )
+             }
+         }
+ 
 -        Icon(
 -            imageVector = HugeIcons.MoreVertical,
 -            contentDescription = stringResource(R.string.more_options),
@@ -7396,16 +7458,14 @@ index 20f0c33..1986f24 100644
 -                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
 -                maxLines = 1,
 -            )
--        }
--    }
-+    // 底部那排图标已经收进 ⋯ 菜单了，这里不再画。
-+    // 原来这里是 FlowRow { 复制 / 重新生成 / 书摘 / 朗读 / 翻译 / ⋯ }，
-+    // 现在页面干净了，功能一个没少（都在 ⋯ 里）。
-+    // 下面还会用到 messageTimeText，所以保留那段。
++        // 版本切换 ‹ 1/2 ›
++        if (node.messages.size > 1) {
++            Spacer(Modifier.width(4.dp))
++            ChatMessageBranchSelector(node = node, onUpdate = onUpdate)
+         }
+     }
  
-     // Translation dialog
-     if (showTranslateDialog && onTranslate != null) {
-@@ -254,7 +145,13 @@ fun ChatMessageActionsSheet(
+@@ -254,7 +203,13 @@ fun ChatMessageActionsSheet(
      isFavorite: Boolean = false,
      onToggleFavorite: (() -> Unit)? = null,
      onWebViewPreview: () -> Unit,
@@ -7420,7 +7480,7 @@ index 20f0c33..1986f24 100644
  ) {
      ModalBottomSheet(
          onDismissRequest = onDismissRequest,
-@@ -263,83 +160,137 @@ fun ChatMessageActionsSheet(
+@@ -263,83 +218,128 @@ fun ChatMessageActionsSheet(
          Column(
              modifier = Modifier
                  .fillMaxWidth()
@@ -7486,9 +7546,6 @@ index 20f0c33..1986f24 100644
  
 -            // WebView Preview (only show if message has text content)
 -            val hasTextContent = message.parts.filterIsInstance<UIMessagePart.Text>()
-+            onCopyPlain?.let {
-+                sheetItem(HugeIcons.Copy01, "复制") { it() }
-+            }
 +            // 网页视图渲染（跟在"复制"后面）
 +            val hasTextContentForPreview = message.parts.filterIsInstance<UIMessagePart.Text>()
                  .any { it.text.isNotBlank() }
@@ -7535,9 +7592,6 @@ index 20f0c33..1986f24 100644
 +            onTranslateClick?.let {
 +                sheetItem(HugeIcons.Translate, "翻译") { it() }
 +            }
-+            onExcerpt?.let {
-+                sheetItem(HugeIcons.QuillWrite01, "做书摘") { it() }
-+            }
 +
 +
 +            // Select and Copy
@@ -7569,9 +7623,6 @@ index 20f0c33..1986f24 100644
 +                }
 +            }
 +
-+            onRegenerate?.let {
-+                sheetItem(HugeIcons.Refresh03, "重新生成这条") { it() }
-+            }
 +
              // Edit
              Card(
@@ -7594,7 +7645,7 @@ index 20f0c33..1986f24 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Edit01,
-@@ -348,7 +299,7 @@ fun ChatMessageActionsSheet(
+@@ -348,7 +348,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.edit),
@@ -7603,7 +7654,7 @@ index 20f0c33..1986f24 100644
                      )
                  }
              }
-@@ -360,13 +311,15 @@ fun ChatMessageActionsSheet(
+@@ -360,13 +360,15 @@ fun ChatMessageActionsSheet(
                      onShare()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7620,7 +7671,7 @@ index 20f0c33..1986f24 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Share04,
-@@ -375,7 +328,7 @@ fun ChatMessageActionsSheet(
+@@ -375,7 +377,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.share),
@@ -7629,7 +7680,7 @@ index 20f0c33..1986f24 100644
                      )
                  }
              }
-@@ -387,13 +340,15 @@ fun ChatMessageActionsSheet(
+@@ -387,13 +389,15 @@ fun ChatMessageActionsSheet(
                      onFork()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7646,7 +7697,7 @@ index 20f0c33..1986f24 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.GitFork,
-@@ -402,7 +357,7 @@ fun ChatMessageActionsSheet(
+@@ -402,7 +406,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.create_fork),
@@ -7655,7 +7706,7 @@ index 20f0c33..1986f24 100644
                      )
                  }
              }
-@@ -414,25 +369,27 @@ fun ChatMessageActionsSheet(
+@@ -414,25 +418,27 @@ fun ChatMessageActionsSheet(
                          onToggleFavorite()
                      },
                      shape = MaterialTheme.shapes.medium,
@@ -7686,7 +7737,7 @@ index 20f0c33..1986f24 100644
                          )
                      }
                  }
-@@ -445,6 +402,7 @@ fun ChatMessageActionsSheet(
+@@ -445,6 +451,7 @@ fun ChatMessageActionsSheet(
                      onDelete()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7694,7 +7745,7 @@ index 20f0c33..1986f24 100644
                  colors = CardDefaults.cardColors(
                      containerColor = MaterialTheme.colorScheme.errorContainer
                  )
-@@ -453,8 +411,9 @@ fun ChatMessageActionsSheet(
+@@ -453,8 +460,9 @@ fun ChatMessageActionsSheet(
                      verticalAlignment = Alignment.CenterVertically,
                      horizontalArrangement = Arrangement.spacedBy(16.dp),
                      modifier = Modifier
@@ -7705,7 +7756,7 @@ index 20f0c33..1986f24 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Delete01,
-@@ -463,7 +422,7 @@ fun ChatMessageActionsSheet(
+@@ -463,7 +471,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.delete),
@@ -7911,6 +7962,48 @@ index b66320e..20e4ff5 100644
 +        modifier = modifier,
 +    )
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageBranch.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageBranch.kt
+index 0ebada4..8096833 100644
+--- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageBranch.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageBranch.kt
+@@ -32,7 +32,7 @@ fun ChatMessageBranchSelector(
+     Row(
+         modifier = modifier,
+         verticalAlignment = Alignment.CenterVertically,
+-        horizontalArrangement = Arrangement.spacedBy(8.dp),
++        horizontalArrangement = Arrangement.spacedBy(1.dp),
+     ) {
+         if (node.messages.size > 1) {
+             val actionColor = MaterialTheme.colorScheme.onSurfaceVariant
+@@ -56,14 +56,14 @@ fun ChatMessageBranchSelector(
+                             }
+                         }
+                     )
+-                    .padding(8.dp)
+-                    .size(16.dp),
++                    .padding(2.dp)
++                    .size(11.dp),
+                 tint = actionColor
+             )
+ 
+             Text(
+                 text = "${node.selectIndex + 1}/${node.messages.size}",
+-                style = MaterialTheme.typography.bodySmall,
++                style = MaterialTheme.typography.labelSmall,
+                 color = actionColor
+             )
+ 
+@@ -86,8 +86,8 @@ fun ChatMessageBranchSelector(
+                             }
+                         }
+                     )
+-                    .padding(8.dp)
+-                    .size(16.dp),
++                    .padding(2.dp)
++                    .size(11.dp),
+                 tint = actionColor
+             )
+         }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageNerdLine.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageNerdLine.kt
 index 7e6ad21..2f1dc4a 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageNerdLine.kt
