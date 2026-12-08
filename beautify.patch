@@ -7208,10 +7208,18 @@ index a18dd69..e144eaf 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..e153b74 100644
+index 20f0c33..f65197b 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-@@ -47,6 +47,7 @@ import me.rerere.hugeicons.stroke.Edit01
+@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ColumnScope
+ import androidx.compose.foundation.layout.FlowRow
+ import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.shape.CircleShape
+@@ -47,6 +48,7 @@ import me.rerere.hugeicons.stroke.Edit01
  import me.rerere.hugeicons.stroke.FavouriteCircle
  import me.rerere.hugeicons.stroke.GitFork
  import me.rerere.hugeicons.stroke.MoreVertical
@@ -7219,7 +7227,7 @@ index 20f0c33..e153b74 100644
  import me.rerere.hugeicons.stroke.Refresh03
  import me.rerere.hugeicons.stroke.Share04
  import me.rerere.hugeicons.stroke.StopCircle
-@@ -54,15 +55,18 @@ import me.rerere.hugeicons.stroke.TextSelection
+@@ -54,15 +56,18 @@ import me.rerere.hugeicons.stroke.TextSelection
  import me.rerere.hugeicons.stroke.Translate
  import me.rerere.hugeicons.stroke.VolumeHigh
  import me.rerere.hugeicons.stroke.WebDesign01
@@ -7238,7 +7246,7 @@ index 20f0c33..e153b74 100644
  import me.rerere.rikkahub.utils.toMessageTimeString
  import java.util.Locale
  
-@@ -78,6 +82,7 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -78,6 +83,7 @@ fun ColumnScope.ChatMessageActionButtons(
  ) {
      val context = LocalContext.current
      val settings = LocalSettings.current
@@ -7246,7 +7254,7 @@ index 20f0c33..e153b74 100644
      var isPendingDelete by remember { mutableStateOf(false) }
      var showTranslateDialog by remember { mutableStateOf(false) }
      var showRegenerateConfirm by remember { mutableStateOf(false) }
-@@ -89,126 +94,10 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -89,126 +95,10 @@ fun ColumnScope.ChatMessageActionButtons(
          }
      }
  
@@ -7377,7 +7385,7 @@ index 20f0c33..e153b74 100644
  
      // Translation dialog
      if (showTranslateDialog && onTranslate != null) {
-@@ -254,7 +143,13 @@ fun ChatMessageActionsSheet(
+@@ -254,7 +144,13 @@ fun ChatMessageActionsSheet(
      isFavorite: Boolean = false,
      onToggleFavorite: (() -> Unit)? = null,
      onWebViewPreview: () -> Unit,
@@ -7392,7 +7400,7 @@ index 20f0c33..e153b74 100644
  ) {
      ModalBottomSheet(
          onDismissRequest = onDismissRequest,
-@@ -263,10 +158,54 @@ fun ChatMessageActionsSheet(
+@@ -263,82 +159,131 @@ fun ChatMessageActionsSheet(
          Column(
              modifier = Modifier
                  .fillMaxWidth()
@@ -7402,6 +7410,20 @@ index 20f0c33..e153b74 100644
 +            verticalArrangement = Arrangement.spacedBy(6.dp),
              horizontalAlignment = Alignment.CenterHorizontally,
          ) {
+-            // Select and Copy
+-            Card(
+-                onClick = {
+-                    onDismissRequest()
+-                    onSelectAndCopy()
+-                },
+-                shape = MaterialTheme.shapes.medium
+-            ) {
+-                Row(
+-                    verticalAlignment = Alignment.CenterVertically,
+-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+-                    modifier = Modifier
+-                        .padding(16.dp)
+-                        .fillMaxWidth()
 +            // 下面这几项是从"正文底下那排图标"收进来的。
 +            // 收进来之后页面干净很多：不用每条消息底下排一行六个图标。
 +            @Composable
@@ -7411,13 +7433,24 @@ index 20f0c33..e153b74 100644
 +                        onDismissRequest()
 +                        onClick()
 +                    },
-+                    shape = MaterialTheme.shapes.medium
-+                ) {
++                    shape = MaterialTheme.shapes.medium,
++                    // 统一高度：每一项都 48dp，看着整齐
++                    modifier = Modifier.height(48.dp)
+                 ) {
+-                    Icon(
+-                        imageVector = HugeIcons.TextSelection,
+-                        contentDescription = null,
+-                        modifier = Modifier.padding(4.dp)
+-                    )
+-                    Text(
+-                        text = stringResource(R.string.select_and_copy),
+-                        style = MaterialTheme.typography.titleMedium,
+-                    )
 +                    Row(
 +                        verticalAlignment = Alignment.CenterVertically,
 +                        horizontalArrangement = Arrangement.spacedBy(12.dp),
 +                        modifier = Modifier
-+                            .padding(horizontal = 12.dp, vertical = 9.dp)
++                            .padding(horizontal = 12.dp)
 +                            .fillMaxWidth()
 +                    ) {
 +                        Icon(
@@ -7427,15 +7460,54 @@ index 20f0c33..e153b74 100644
 +                        )
 +                        Text(text = label, style = MaterialTheme.typography.bodyMedium)
 +                    }
-+                }
-+            }
-+
+                 }
+             }
+ 
+-            // WebView Preview (only show if message has text content)
+-            val hasTextContent = message.parts.filterIsInstance<UIMessagePart.Text>()
 +            onCopyPlain?.let {
 +                sheetItem(HugeIcons.Copy01, "复制") { it() }
 +            }
-+            onRegenerate?.let {
-+                sheetItem(HugeIcons.Refresh03, "重新生成这条") { it() }
-+            }
++            // 网页视图渲染（跟在"复制"后面）
++            val hasTextContentForPreview = message.parts.filterIsInstance<UIMessagePart.Text>()
+                 .any { it.text.isNotBlank() }
+-
+-            if (hasTextContent) {
++            if (hasTextContentForPreview) {
+                 Card(
+                     onClick = {
+                         onDismissRequest()
+                         onWebViewPreview()
+                     },
+-                    shape = MaterialTheme.shapes.medium
++                    shape = MaterialTheme.shapes.medium,
++                    modifier = Modifier.height(48.dp)
+                 ) {
+                     Row(
+                         verticalAlignment = Alignment.CenterVertically,
+-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
++                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                         modifier = Modifier
+-                            .padding(16.dp)
++                            .padding(horizontal = 12.dp)
+                             .fillMaxWidth()
+                     ) {
+                         Icon(
+                             imageVector = HugeIcons.WebDesign01,
+                             contentDescription = null,
+-                            modifier = Modifier.padding(4.dp)
++                            modifier = Modifier.size(19.dp)
+                         )
+                         Text(
+-                            text = stringResource(R.string.render_with_webview),
+-                            style = MaterialTheme.typography.titleMedium,
++                            text = stringResource(R.string.web_view_preview),
++                            style = MaterialTheme.typography.bodyMedium,
+                         )
+                     }
+                 }
+             }
+ 
 +            onSpeak?.let {
 +                sheetItem(HugeIcons.VolumeHigh, "朗读") { it() }
 +            }
@@ -7446,9 +7518,170 @@ index 20f0c33..e153b74 100644
 +                sheetItem(HugeIcons.QuillWrite01, "做书摘") { it() }
 +            }
 +
-             // Select and Copy
++            onRegenerate?.let {
++                sheetItem(HugeIcons.Refresh03, "重新生成这条") { it() }
++            }
++
++            // Select and Copy
++            Card(
++                onClick = {
++                    onDismissRequest()
++                    onSelectAndCopy()
++                },
++                shape = MaterialTheme.shapes.medium,
++                modifier = Modifier.height(48.dp)
++            ) {
++                Row(
++                    verticalAlignment = Alignment.CenterVertically,
++                    horizontalArrangement = Arrangement.spacedBy(16.dp),
++                    modifier = Modifier
++                        .padding(horizontal = 12.dp)
++                        .fillMaxWidth()
++                ) {
++                    Icon(
++                        imageVector = HugeIcons.TextSelection,
++                        contentDescription = null,
++                        modifier = Modifier.padding(4.dp)
++                    )
++                    Text(
++                        text = stringResource(R.string.select_and_copy),
++                        style = MaterialTheme.typography.bodyMedium,
++                    )
++                }
++            }
++
+             // Edit
              Card(
                  onClick = {
+                     onDismissRequest()
+                     onEdit()
+                 },
+-                shape = MaterialTheme.shapes.medium
++                shape = MaterialTheme.shapes.medium,
++                modifier = Modifier.height(48.dp)
+             ) {
+                 Row(
+                     verticalAlignment = Alignment.CenterVertically,
+                     horizontalArrangement = Arrangement.spacedBy(16.dp),
+                     modifier = Modifier
+-                        .padding(16.dp)
++                        .padding(horizontal = 12.dp)
+                         .fillMaxWidth()
+                 ) {
+                     Icon(
+@@ -348,7 +293,7 @@ fun ChatMessageActionsSheet(
+                     )
+                     Text(
+                         text = stringResource(R.string.edit),
+-                        style = MaterialTheme.typography.titleMedium,
++                        style = MaterialTheme.typography.bodyMedium,
+                     )
+                 }
+             }
+@@ -360,12 +305,13 @@ fun ChatMessageActionsSheet(
+                     onShare()
+                 },
+                 shape = MaterialTheme.shapes.medium,
++                modifier = Modifier.height(48.dp),
+             ) {
+                 Row(
+                     verticalAlignment = Alignment.CenterVertically,
+                     horizontalArrangement = Arrangement.spacedBy(16.dp),
+                     modifier = Modifier
+-                        .padding(16.dp)
++                        .padding(horizontal = 12.dp)
+                         .fillMaxWidth()
+                 ) {
+                     Icon(
+@@ -375,7 +321,7 @@ fun ChatMessageActionsSheet(
+                     )
+                     Text(
+                         text = stringResource(R.string.share),
+-                        style = MaterialTheme.typography.titleMedium,
++                        style = MaterialTheme.typography.bodyMedium,
+                     )
+                 }
+             }
+@@ -387,12 +333,13 @@ fun ChatMessageActionsSheet(
+                     onFork()
+                 },
+                 shape = MaterialTheme.shapes.medium,
++                modifier = Modifier.height(48.dp),
+             ) {
+                 Row(
+                     verticalAlignment = Alignment.CenterVertically,
+                     horizontalArrangement = Arrangement.spacedBy(16.dp),
+                     modifier = Modifier
+-                        .padding(16.dp)
++                        .padding(horizontal = 12.dp)
+                         .fillMaxWidth()
+                 ) {
+                     Icon(
+@@ -402,7 +349,7 @@ fun ChatMessageActionsSheet(
+                     )
+                     Text(
+                         text = stringResource(R.string.create_fork),
+-                        style = MaterialTheme.typography.titleMedium,
++                        style = MaterialTheme.typography.bodyMedium,
+                     )
+                 }
+             }
+@@ -414,25 +361,26 @@ fun ChatMessageActionsSheet(
+                         onToggleFavorite()
+                     },
+                     shape = MaterialTheme.shapes.medium,
++                    modifier = Modifier.height(48.dp),
+                 ) {
+                     Row(
+                         verticalAlignment = Alignment.CenterVertically,
+                         horizontalArrangement = Arrangement.spacedBy(16.dp),
+                         modifier = Modifier
+-                            .padding(16.dp)
++                            .padding(horizontal = 12.dp)
+                             .fillMaxWidth()
+                     ) {
+                         Icon(
+                             imageVector = HugeIcons.FavouriteCircle,
+                             contentDescription = null,
+-                            modifier = Modifier.padding(4.dp)
++                            modifier = Modifier.size(19.dp)
+                         )
+                         Text(
+                             text = stringResource(
+                                 if (isFavorite) R.string.chat_message_remove_favorite
+                                 else R.string.chat_message_add_favorite
+                             ),
+-                            style = MaterialTheme.typography.titleMedium,
++                            style = MaterialTheme.typography.bodyMedium,
+                         )
+                     }
+                 }
+@@ -445,6 +393,7 @@ fun ChatMessageActionsSheet(
+                     onDelete()
+                 },
+                 shape = MaterialTheme.shapes.medium,
++                modifier = Modifier.height(48.dp),
+                 colors = CardDefaults.cardColors(
+                     containerColor = MaterialTheme.colorScheme.errorContainer
+                 )
+@@ -453,7 +402,7 @@ fun ChatMessageActionsSheet(
+                     verticalAlignment = Alignment.CenterVertically,
+                     horizontalArrangement = Arrangement.spacedBy(16.dp),
+                     modifier = Modifier
+-                        .padding(16.dp)
++                        .padding(horizontal = 12.dp)
+                         .fillMaxWidth()
+                 ) {
+                     Icon(
+@@ -463,7 +412,7 @@ fun ChatMessageActionsSheet(
+                     )
+                     Text(
+                         text = stringResource(R.string.delete),
+-                        style = MaterialTheme.typography.titleMedium,
++                        style = MaterialTheme.typography.bodyMedium,
+                     )
+                 }
+             }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
 index b66320e..20e4ff5 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
