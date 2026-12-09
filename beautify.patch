@@ -6451,7 +6451,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..af074b1 100644
+index a18dd69..9af8c67 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,9 +10,11 @@ import androidx.compose.animation.slideOutVertically
@@ -6614,7 +6614,7 @@ index a18dd69..af074b1 100644
      )
      var showActionsSheet by remember { mutableStateOf(false) }
      var showSelectCopySheet by remember { mutableStateOf(false) }
-@@ -133,49 +198,169 @@ fun ChatMessage(
+@@ -133,49 +198,168 @@ fun ChatMessage(
      val colorScheme = MaterialTheme.colorScheme
      Column(
          modifier = modifier.fillMaxWidth(),
@@ -6668,7 +6668,7 @@ index a18dd69..af074b1 100644
 +                            assistant = assistant,
 +                            loading = loading,
 +                            // 不再 weight(1f)：它会吃光整行，把后面的楼层/耗时/token 挤出屏幕
-+                            modifier = Modifier.weight(1f, fill = false)
++                            modifier = Modifier.weight(1f)
 +                        )
 +                    }
 +                    if (showUserHeader) {
@@ -6676,10 +6676,9 @@ index a18dd69..af074b1 100644
 +                            message = message,
 +                            avatar = settings.userAvatar,
 +                            nickname = settings.userNickname,
-+                            modifier = Modifier.weight(1f, fill = false)
++                            modifier = Modifier.weight(1f)
 +                        )
 +                    }
-+                    Spacer(Modifier.weight(1f))
 +                    // 头部右侧两个小符号：… 和 ✎
 +                    // 原来这些都摊在正文下面一排，现在收进名字这一行，页面干净很多。
 +                    Row(
@@ -6818,7 +6817,7 @@ index a18dd69..af074b1 100644
              }
          }
  
-@@ -202,7 +387,16 @@ fun ChatMessage(
+@@ -202,7 +386,16 @@ fun ChatMessage(
                          showActionsSheet = true
                      },
                      onTranslate = onTranslate,
@@ -6836,7 +6835,7 @@ index a18dd69..af074b1 100644
                  )
              }
          }
-@@ -247,7 +441,24 @@ fun ChatMessage(
+@@ -247,7 +440,24 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -6862,7 +6861,7 @@ index a18dd69..af074b1 100644
          )
      }
  
-@@ -261,6 +472,156 @@ fun ChatMessage(
+@@ -261,6 +471,156 @@ fun ChatMessage(
      }
  }
  
@@ -6964,8 +6963,8 @@ index a18dd69..af074b1 100644
 + * 气泡圆角：bubbleCornerRadius >= 0 时用用户设定的值，-1 保持原来的 16dp 圆角。
 + */
 +private fun bubbleShape(cornerRadius: Int): RoundedCornerShape {
-+    // 命令框：不要圆角
-+    return RoundedCornerShape(0.dp)
++    // 跟着设置里的滑块走：-1 表示没设过，用默认的 12dp
++    return RoundedCornerShape(if (cornerRadius >= 0) cornerRadius.dp else 12.dp)
 +}
 +
 +/**
@@ -7019,7 +7018,7 @@ index a18dd69..af074b1 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +634,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +633,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -7030,7 +7029,7 @@ index a18dd69..af074b1 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +645,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +644,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7066,7 +7065,7 @@ index a18dd69..af074b1 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -324,7 +717,11 @@ private fun MessagePartsBlock(
+@@ -324,7 +716,11 @@ private fun MessagePartsBlock(
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7079,7 +7078,7 @@ index a18dd69..af074b1 100644
                          ),
                      ) { step ->
                          when (step) {
-@@ -365,52 +762,126 @@ private fun MessagePartsBlock(
+@@ -365,52 +761,126 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7238,7 +7237,7 @@ index a18dd69..af074b1 100644
                                  }
                              }
                          }
-@@ -420,10 +891,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +890,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -7791,7 +7790,7 @@ index 20f0c33..5ed9aa0 100644
                  }
              }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
-index b66320e..20e4ff5 100644
+index b66320e..46ffc94 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
 @@ -1,13 +1,17 @@
@@ -7830,7 +7829,7 @@ index b66320e..20e4ff5 100644
  
  @Composable
  fun ChatMessageUserAvatar(
-@@ -31,22 +46,31 @@ fun ChatMessageUserAvatar(
+@@ -31,22 +46,33 @@ fun ChatMessageUserAvatar(
  ) {
      val settings = LocalSettings.current
      if (message.role == MessageRole.USER && !message.parts.isEmptyUIMessage() && settings.displaySetting.showUserAvatar) {
@@ -7863,13 +7862,15 @@ index b66320e..20e4ff5 100644
 +                    text = nickname.ifEmpty { stringResource(R.string.user_default_name) },
 +                    style = MaterialTheme.typography.labelLargeEmphasized,
 +                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                    modifier = Modifier.weight(1f, fill = false),
 +                )
 +                ChatMessageHeaderTime(message = message)
 +            }
          }
      }
  }
-@@ -63,8 +87,10 @@ fun ChatMessageAssistantAvatar(
+@@ -63,8 +89,10 @@ fun ChatMessageAssistantAvatar(
      val showIcon = settings.displaySetting.showModelIcon
      val useAssistantAvatar = assistant?.useAssistantAvatar == true
      if (message.role == MessageRole.ASSISTANT && (model != null || useAssistantAvatar)) {
@@ -7881,7 +7882,7 @@ index b66320e..20e4ff5 100644
              verticalAlignment = Alignment.CenterVertically,
              modifier = modifier
          ) {
-@@ -72,47 +98,81 @@ fun ChatMessageAssistantAvatar(
+@@ -72,47 +100,84 @@ fun ChatMessageAssistantAvatar(
                  if (showIcon) {
                      UIAvatar(
                          name = assistant.name,
@@ -7934,6 +7935,8 @@ index b66320e..20e4ff5 100644
 +                                text = assistant.name.ifEmpty { stringResource(R.string.assistant_page_default_assistant) },
 +                                style = MaterialTheme.typography.labelLargeEmphasized,
 +                                maxLines = 1,
++                                overflow = TextOverflow.Ellipsis,
++                                modifier = Modifier.weight(1f, fill = false),
 +                            )
 +                        }
 +                    } else if (model != null) {
@@ -7943,6 +7946,7 @@ index b66320e..20e4ff5 100644
 +                                style = MaterialTheme.typography.labelLargeEmphasized,
 +                                maxLines = 1,
 +                                overflow = TextOverflow.Ellipsis,
++                                modifier = Modifier.weight(1f, fill = false),
 +                            )
 +                        }
                      }
@@ -12544,7 +12548,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..adbb5eb 100644
+index 6f7f137..1034299 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -12595,7 +12599,7 @@ index 6f7f137..adbb5eb 100644
  import me.rerere.rikkahub.ui.components.ui.ErrorCardsDisplay
  import me.rerere.rikkahub.ui.components.ui.ListSelectableItem
  import me.rerere.rikkahub.ui.components.ui.RabbitLoadingIndicator
-@@ -312,11 +320,41 @@ private fun ChatListNormal(
+@@ -312,6 +320,15 @@ private fun ChatListNormal(
                      .hazeSource(state = hazeState)
                      .padding(top = innerPadding.calculateTopPadding()),
              ) {
@@ -12611,33 +12615,7 @@ index 6f7f137..adbb5eb 100644
              itemsIndexed(
                  items = conversation.messageNodes,
                  key = { index, item -> item.id },
-             ) { index, node ->
-                 Column {
-+                    // 消息之间的分隔线：渐变（中间深、两头淡），比一条死线柔。
-+                    // 第一条不画（它上面就是顶栏，再画一条会显得多余）。
-+                    if (index > 0) {
-+                        val lineColor = LocalContentColor.current
-+                        Box(
-+                            modifier = Modifier
-+                                .fillMaxWidth()
-+                                .padding(horizontal = 4.dp)
-+                                .padding(top = 12.dp, bottom = 12.dp)
-+                                .height(1.dp)
-+                                .background(
-+                                    Brush.horizontalGradient(
-+                                        0.00f to Color.Transparent,
-+                                        0.18f to lineColor.copy(alpha = 0.06f),
-+                                        0.50f to lineColor.copy(alpha = 0.16f),
-+                                        0.82f to lineColor.copy(alpha = 0.06f),
-+                                        1.00f to Color.Transparent,
-+                                    )
-+                                )
-+                        )
-+                    }
-                     ListSelectableItem(
-                         key = node.id,
-                         onSelectChange = {
-@@ -329,42 +367,51 @@ private fun ChatListNormal(
+@@ -329,42 +346,51 @@ private fun ChatListNormal(
                          selectedKeys = selectedItems,
                          enabled = selecting,
                      ) {
@@ -12725,7 +12703,7 @@ index 6f7f137..adbb5eb 100644
                      }
                  }
              }
-@@ -603,6 +650,9 @@ private fun ChatListPreview(
+@@ -603,6 +629,9 @@ private fun ChatListPreview(
      onJumpToMessage: (Int) -> Unit
  ) {
      var searchQuery by remember { mutableStateOf("") }
@@ -12735,7 +12713,7 @@ index 6f7f137..adbb5eb 100644
  
      // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
      val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-@@ -617,8 +667,9 @@ private fun ChatListPreview(
+@@ -617,8 +646,9 @@ private fun ChatListPreview(
      Column(
          modifier = Modifier
              .padding(top = innerPadding.calculateTopPadding())
@@ -12747,7 +12725,7 @@ index 6f7f137..adbb5eb 100644
      ) {
          // 搜索框
          OutlinedTextField(
-@@ -673,9 +724,19 @@ private fun ChatListPreview(
+@@ -673,9 +703,19 @@ private fun ChatListPreview(
                          ),
                      horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                  ) {
@@ -12768,7 +12746,7 @@ index 6f7f137..adbb5eb 100644
                      ) {
                          Row(
                              modifier = Modifier
-@@ -846,4 +907,4 @@ private fun BoxScope.MessageJumper(
+@@ -846,4 +886,4 @@ private fun BoxScope.MessageJumper(
              }
          }
      }
