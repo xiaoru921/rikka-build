@@ -7259,7 +7259,7 @@ index a18dd69..9af8c67 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..b0f55a8 100644
+index 20f0c33..aa868c0 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 @@ -8,13 +8,18 @@ import androidx.compose.foundation.layout.Column
@@ -7509,9 +7509,8 @@ index 20f0c33..b0f55a8 100644
              modifier = Modifier
                  .fillMaxWidth()
 -                .padding(16.dp),
--            verticalArrangement = Arrangement.spacedBy(8.dp),
 +                .padding(horizontal = 12.dp, vertical = 6.dp),
-+            verticalArrangement = Arrangement.spacedBy(6.dp),
+             verticalArrangement = Arrangement.spacedBy(8.dp),
              horizontalAlignment = Alignment.CenterHorizontally,
          ) {
 -            // Select and Copy
@@ -7539,7 +7538,7 @@ index 20f0c33..b0f55a8 100644
 +                    },
 +                    shape = MaterialTheme.shapes.medium,
 +                    // 统一高度：每一项都 48dp，看着整齐
-+                    modifier = Modifier.height(48.dp)
++                    modifier = Modifier.height(56.dp)
                  ) {
 -                    Icon(
 -                        imageVector = HugeIcons.TextSelection,
@@ -7561,7 +7560,7 @@ index 20f0c33..b0f55a8 100644
 +                        Icon(
 +                            imageVector = icon,
 +                            contentDescription = null,
-+                            modifier = Modifier.size(19.dp)
++                            modifier = Modifier.size(22.dp)
 +                        )
 +                        Text(text = label, style = MaterialTheme.typography.bodyMedium)
 +                    }
@@ -7583,7 +7582,7 @@ index 20f0c33..b0f55a8 100644
                      },
 -                    shape = MaterialTheme.shapes.medium
 +                    shape = MaterialTheme.shapes.medium,
-+                    modifier = Modifier.height(48.dp)
++                    modifier = Modifier.height(56.dp)
                  ) {
                      Row(
                          verticalAlignment = Alignment.CenterVertically,
@@ -7599,12 +7598,12 @@ index 20f0c33..b0f55a8 100644
                              imageVector = HugeIcons.WebDesign01,
                              contentDescription = null,
 -                            modifier = Modifier.padding(4.dp)
-+                            modifier = Modifier.size(19.dp)
++                            modifier = Modifier.size(22.dp)
                          )
                          Text(
                              text = stringResource(R.string.render_with_webview),
 -                            style = MaterialTheme.typography.titleMedium,
-+                            style = MaterialTheme.typography.bodyMedium,
++                            style = MaterialTheme.typography.bodyLarge,
                          )
                      }
                  }
@@ -7625,7 +7624,7 @@ index 20f0c33..b0f55a8 100644
 +                    onSelectAndCopy()
 +                },
 +                shape = MaterialTheme.shapes.medium,
-+                modifier = Modifier.height(48.dp)
++                modifier = Modifier.height(56.dp)
 +            ) {
 +                Row(
 +                    verticalAlignment = Alignment.CenterVertically,
@@ -7642,7 +7641,7 @@ index 20f0c33..b0f55a8 100644
 +                    )
 +                    Text(
 +                        text = stringResource(R.string.select_and_copy),
-+                        style = MaterialTheme.typography.bodyMedium,
++                        style = MaterialTheme.typography.bodyLarge,
 +                    )
 +                }
 +            }
@@ -7656,7 +7655,7 @@ index 20f0c33..b0f55a8 100644
                  },
 -                shape = MaterialTheme.shapes.medium
 +                shape = MaterialTheme.shapes.medium,
-+                modifier = Modifier.height(48.dp)
++                modifier = Modifier.height(56.dp)
              ) {
                  Row(
                      verticalAlignment = Alignment.CenterVertically,
@@ -7674,7 +7673,7 @@ index 20f0c33..b0f55a8 100644
                      Text(
                          text = stringResource(R.string.edit),
 -                        style = MaterialTheme.typography.titleMedium,
-+                        style = MaterialTheme.typography.bodyMedium,
++                        style = MaterialTheme.typography.bodyLarge,
                      )
                  }
              }
@@ -7682,7 +7681,7 @@ index 20f0c33..b0f55a8 100644
                      onShare()
                  },
                  shape = MaterialTheme.shapes.medium,
-+                modifier = Modifier.height(48.dp),
++                modifier = Modifier.height(56.dp),
              ) {
                  Row(
                      verticalAlignment = Alignment.CenterVertically,
@@ -7700,7 +7699,7 @@ index 20f0c33..b0f55a8 100644
                      Text(
                          text = stringResource(R.string.share),
 -                        style = MaterialTheme.typography.titleMedium,
-+                        style = MaterialTheme.typography.bodyMedium,
++                        style = MaterialTheme.typography.bodyLarge,
                      )
                  }
              }
@@ -7708,7 +7707,7 @@ index 20f0c33..b0f55a8 100644
                      onFork()
                  },
                  shape = MaterialTheme.shapes.medium,
-+                modifier = Modifier.height(48.dp),
++                modifier = Modifier.height(56.dp),
              ) {
                  Row(
                      verticalAlignment = Alignment.CenterVertically,
@@ -7726,7 +7725,7 @@ index 20f0c33..b0f55a8 100644
                      Text(
                          text = stringResource(R.string.create_fork),
 -                        style = MaterialTheme.typography.titleMedium,
-+                        style = MaterialTheme.typography.bodyMedium,
++                        style = MaterialTheme.typography.bodyLarge,
                      )
                  }
              }
@@ -7734,7 +7733,7 @@ index 20f0c33..b0f55a8 100644
                          onToggleFavorite()
                      },
                      shape = MaterialTheme.shapes.medium,
-+                    modifier = Modifier.height(48.dp),
++                    modifier = Modifier.height(56.dp),
                  ) {
                      Row(
                          verticalAlignment = Alignment.CenterVertically,
@@ -7749,7 +7748,7 @@ index 20f0c33..b0f55a8 100644
                              imageVector = HugeIcons.FavouriteCircle,
                              contentDescription = null,
 -                            modifier = Modifier.padding(4.dp)
-+                            modifier = Modifier.size(19.dp)
++                            modifier = Modifier.size(22.dp)
                          )
                          Text(
                              text = stringResource(
@@ -7757,7 +7756,7 @@ index 20f0c33..b0f55a8 100644
                                  else R.string.chat_message_add_favorite
                              ),
 -                            style = MaterialTheme.typography.titleMedium,
-+                            style = MaterialTheme.typography.bodyMedium,
++                            style = MaterialTheme.typography.bodyLarge,
                          )
                      }
                  }
@@ -7765,7 +7764,7 @@ index 20f0c33..b0f55a8 100644
                      onDelete()
                  },
                  shape = MaterialTheme.shapes.medium,
-+                modifier = Modifier.height(48.dp),
++                modifier = Modifier.height(56.dp),
                  colors = CardDefaults.cardColors(
                      containerColor = MaterialTheme.colorScheme.errorContainer
                  )
@@ -7785,7 +7784,7 @@ index 20f0c33..b0f55a8 100644
                      Text(
                          text = stringResource(R.string.delete),
 -                        style = MaterialTheme.typography.titleMedium,
-+                        style = MaterialTheme.typography.bodyMedium,
++                        style = MaterialTheme.typography.bodyLarge,
                      )
                  }
              }
