@@ -7259,7 +7259,7 @@ index a18dd69..9af8c67 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..5ed9aa0 100644
+index 20f0c33..b0f55a8 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 @@ -8,13 +8,18 @@ import androidx.compose.foundation.layout.Column
@@ -7382,9 +7382,9 @@ index 20f0c33..5ed9aa0 100644
 -            val tts = LocalTTSState.current
 -            val isSpeaking by tts.isSpeaking.collectAsState()
 -            val isAvailable by tts.isAvailable.collectAsState()
-+        // 重新生成
++        // 重新生成：先弹确认框（这个按钮以前是直接调的，确认框还在但没接上）
 +        IconButton(
-+            onClick = { onRegenerate() },
++            onClick = { showRegenerateConfirm = true },
 +            modifier = Modifier.size(32.dp),
 +        ) {
              Icon(
