@@ -3990,7 +3990,7 @@ index 0000000..dc8f74d
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
-index 45c3d83..47c2ca2 100644
+index 45c3d83..61952f9 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 @@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
@@ -4080,7 +4080,7 @@ index 45c3d83..47c2ca2 100644
  import me.rerere.rikkahub.utils.SoundEffectPlayer
  import org.koin.compose.koinInject
  import kotlin.time.Duration.Companion.seconds
-@@ -153,20 +177,53 @@ fun ChatInput(
+@@ -153,20 +177,55 @@ fun ChatInput(
  ) {
      val toaster = LocalToaster.current
      val assistant = settings.getCurrentAssistant()
@@ -4089,6 +4089,8 @@ index 45c3d83..47c2ca2 100644
 +    var showSettingsSheet by remember { mutableStateOf(false) }
 +    // 全屏输入信号：每 +1，里面的 TextInputRow 就打开一次全屏编辑
 +    var fullScreenTick by remember { mutableStateOf(0) }
++    // 思考强度选择器
++    var showReasoningPicker by remember { mutableStateOf(false) }
 +    // 输入框背景色：自定义了就覆盖主题容器色（毛玻璃/玻璃风格的底色也跟着走），没设就保持原样
 +    val hazeTintColor = settings.displaySetting.inputBackgroundColor?.let { Color(it) }
 +        ?: MaterialTheme.colorScheme.surfaceContainerLow
@@ -4141,7 +4143,7 @@ index 45c3d83..47c2ca2 100644
      )
      val modelListState = rememberModelListState(
          modelId = assistant.chatModelId ?: settings.chatModelId,
-@@ -217,6 +274,18 @@ fun ChatInput(
+@@ -217,6 +276,18 @@ fun ChatInput(
          }
      }
  
@@ -4160,7 +4162,7 @@ index 45c3d83..47c2ca2 100644
      Surface(
          color = Color.Transparent,
      ) {
-@@ -224,9 +293,9 @@ fun ChatInput(
+@@ -224,9 +295,9 @@ fun ChatInput(
              modifier = modifier
                  .imePadding()
                  .navigationBarsPadding()
@@ -4173,7 +4175,7 @@ index 45c3d83..47c2ca2 100644
          ) {
              MessageQueuePanel(
                  state = messageQueue,
-@@ -235,172 +304,247 @@ fun ChatInput(
+@@ -235,172 +306,247 @@ fun ChatInput(
                  onFinishEdit = onFinishEditQueuedMessage,
                  onResume = onResumeMessageQueue,
              )
@@ -4556,7 +4558,7 @@ index 45c3d83..47c2ca2 100644
                  }
              }
  
-@@ -411,6 +555,52 @@ fun ChatInput(
+@@ -411,6 +557,76 @@ fun ChatInput(
          state = modelListState,
          onSelect = onUpdateChatModel,
      )
@@ -4599,9 +4601,33 @@ index 45c3d83..47c2ca2 100644
 +                    modelListState.open()
 +                }
 +
++                // 思考强度：原来在输入框那排（模型/搜索/思考），那排收掉之后它没地方去了
++                val reasoningModel = settings.getCurrentChatModel()
++                if (reasoningModel?.abilities?.contains(ModelAbility.REASONING) == true) {
++                    item(
++                        icon = HugeIcons.Zap,
++                        label = "思考强度",
++                        desc = assistant.reasoningLevel.name.lowercase(),
++                    ) {
++                        showSettingsSheet = false
++                        showReasoningPicker = true
++                    }
++                }
++
 +                item(HugeIcons.Fullscreen, "全屏输入", "打开大编辑框") {
 +                    showSettingsSheet = false
 +                    fullScreenTick += 1
++                }
++
++                if (showReasoningPicker) {
++                    ReasoningPicker(
++                        reasoningLevel = assistant.reasoningLevel,
++                        onDismissRequest = { showReasoningPicker = false },
++                        onUpdateReasoningLevel = {
++                            onUpdateAssistant(assistant.copy(reasoningLevel = it))
++                            showReasoningPicker = false
++                        },
++                    )
 +                }
 +            }
 +        }
@@ -4609,7 +4635,7 @@ index 45c3d83..47c2ca2 100644
  }
  
  @Composable
-@@ -484,6 +674,15 @@ private fun TextInputRow(
+@@ -484,6 +700,15 @@ private fun TextInputRow(
      state: ChatInputState,
      completionProviders: List<ChatCompletionProvider>,
      onSendMessage: () -> Unit,
@@ -4625,7 +4651,7 @@ index 45c3d83..47c2ca2 100644
  ) {
      val settings = LocalSettings.current
      val filesManager: FilesManager = koinInject()
-@@ -493,7 +692,7 @@ private fun TextInputRow(
+@@ -493,7 +718,7 @@ private fun TextInputRow(
      }
  
      Column(
@@ -4634,7 +4660,7 @@ index 45c3d83..47c2ca2 100644
          verticalArrangement = Arrangement.spacedBy(4.dp)
      ) {
          if (state.isEditing()) {
-@@ -520,6 +719,10 @@ private fun TextInputRow(
+@@ -520,6 +745,10 @@ private fun TextInputRow(
  
          var isFocused by remember { mutableStateOf(false) }
          var isFullScreen by remember { mutableStateOf(false) }
@@ -4645,7 +4671,7 @@ index 45c3d83..47c2ca2 100644
          var completionList by remember { mutableStateOf<ChatCompletionList?>(null) }
          val receiveContentListener = remember(
              settings.displaySetting.pasteLongTextAsFile, settings.displaySetting.pasteLongTextThreshold
-@@ -607,20 +810,60 @@ private fun TextInputRow(
+@@ -607,20 +836,60 @@ private fun TextInputRow(
              )
          }
  
@@ -4709,7 +4735,7 @@ index 45c3d83..47c2ca2 100644
              keyboardOptions = KeyboardOptions(
                  capitalization = KeyboardCapitalization.Sentences,
                  imeAction = if (settings.displaySetting.sendOnEnter) ImeAction.Send else ImeAction.Default
-@@ -636,21 +879,9 @@ private fun TextInputRow(
+@@ -636,21 +905,9 @@ private fun TextInputRow(
                  focusedContainerColor = Color.Transparent,
                  unfocusedContainerColor = Color.Transparent,
              ),
@@ -4734,7 +4760,7 @@ index 45c3d83..47c2ca2 100644
              leadingIcon = if (quickMessages.isNotEmpty()) {
                  {
                      QuickMessageButton(quickMessages = quickMessages, state = state)
-@@ -658,7 +889,15 @@ private fun TextInputRow(
+@@ -658,7 +915,15 @@ private fun TextInputRow(
              } else null,
          )
          if (isFullScreen) {
@@ -4751,7 +4777,7 @@ index 45c3d83..47c2ca2 100644
                  isFullScreen = false
              }
          }
-@@ -796,8 +1035,48 @@ private fun QuickMessageButton(
+@@ -796,8 +1061,48 @@ private fun QuickMessageButton(
  
  @Composable
  private fun FullScreenEditor(
@@ -4801,7 +4827,7 @@ index 45c3d83..47c2ca2 100644
      BasicAlertDialog(
          onDismissRequest = {
              onDone()
-@@ -819,40 +1098,70 @@ private fun FullScreenEditor(
+@@ -819,40 +1124,70 @@ private fun FullScreenEditor(
                      .fillMaxHeight(0.9f),
                  shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
              ) {
