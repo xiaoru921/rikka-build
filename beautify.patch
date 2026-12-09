@@ -8098,10 +8098,10 @@ index 11460d8..950c370 100644
                  modifier = Modifier.fillMaxSize(),
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt
 new file mode 100644
-index 0000000..08e3c59
+index 0000000..25b24e9
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt
-@@ -0,0 +1,470 @@
+@@ -0,0 +1,467 @@
 +package me.rerere.rikkahub.ui.components.richtext
 +
 +import android.content.Context
@@ -8164,13 +8164,13 @@ index 0000000..08e3c59
 + * 过了这扇窗（图片早就下来了、排版也定了），高度就定死。
 + * **这是不闪的根本**：只要高度在滚动过程中还有可能变，就一定看得见跳。
 + */
-+private const val MEASURE_WINDOW_MS = 2600L
++private const val MEASURE_WINDOW_MS = 1800L
 +
 +/** 三次读数的时机：立刻、图片多半下来了、最慢的字体/远程资源也下来了 */
-+private val MEASURE_DELAYS = longArrayOf(0L, 450L, 1500L, 2400L)
++private val MEASURE_DELAYS = longArrayOf(0L, 450L, 1500L)
 +
 +/** 再怎么也量不出来时，别让它一直转圈 */
-+private const val MEASURE_GIVE_UP_MS = 3400L
++private const val MEASURE_GIVE_UP_MS = 2600L
 +
 +/**
 + * 按内容长短猜一个高度。
@@ -8362,10 +8362,10 @@ index 0000000..08e3c59
 +    val heightKey = remember(html) { html.heightKey() }
 +    val templateKey = remember(html) { html.templateKey() }
 +    val cachedHeight = remember(html) { readHeight(heightKey, templateKey) }
-+    // 高度：0 表示"还不知道"，等 WebView 量出来再钉。
-+    // 以前这里放的是 guessHeightFor(html)（按字数猜），猜高了底下就留一片白。
++    // 高度：先用缓存，没有就按字数估一个占位。
++    // 估得偏低一点（0.028 / 上限 620），量到之后往上撑，不会再留一大片白。
 +    var heightDp by remember(html) {
-+        mutableIntStateOf(cachedHeight ?: 0)
++        mutableIntStateOf(cachedHeight ?: guessHeightFor(html))
 +    }
 +    // 量过一次就算量过了，别再转圈
 +    var measured by remember(html) { mutableStateOf(cachedHeight != null) }
@@ -8426,14 +8426,11 @@ index 0000000..08e3c59
 +            // height 会被父级给的约束「夹住」——卡片滚到列表底部时，父级只剩一点剩余空间，
 +            // 它就被压成一个错误高度，然后来回改，看着就是闪。
 +            // requiredHeight 不吃父级约束，永远按这个值摆。
-+            // 高度：量到之前宁可让它自己撑，也不按"猜"的值钉死。
-+            // 以前一上来就 requiredHeight(估高)，估高了底下就永远空一块，
-+            // 而 WebView 量回来偏矮也不会把卡片收回去——那片白就这么留着了。
-+            // 现在：知道真高度才钉；还不知道就交给内容自己撑（最多抖一下，但不会留白）。
-+            .then(
-+                if (measured && heightDp > 0) Modifier.requiredHeight(heightDp.dp)
-+                else Modifier.wrapContentHeight()
-+            )
++            // 一直钉死：不让 WebView 自己撑。
++            // wrapContentHeight 那次改动把白弄没了，但 WebView 会不停地报"我多高"，
++            // 每报一次列表就重排一次，卡片一多就卡——滑消息、开侧边栏都跟着慢。
++            // 现在换回来，留白交给下面的"能往下收"处理（fixCount 已经放宽到 4）。
++            .requiredHeight(heightDp.dp)
 +    ) {
 +        AndroidView(
 +            factory = { context ->
