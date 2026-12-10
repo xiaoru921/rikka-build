@@ -2504,7 +2504,7 @@ index 205e822..869a221 100644
  data class WebDavConfig(
      val url: String = "",
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt b/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt
-index 296fbdc..b9b6567 100644
+index 296fbdc..ac7df15 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt
 @@ -38,7 +38,7 @@ import me.rerere.rikkahub.utils.JsonInstant
@@ -2512,19 +2512,20 @@ index 296fbdc..b9b6567 100644
          FolderEntity::class,
      ],
 -    version = 25,
-+    version = 26,
++    version = 27,
      autoMigrations = [
          AutoMigration(from = 1, to = 2),
          AutoMigration(from = 2, to = 3),
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabaseFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabaseFactory.kt
-index 5433d42..2dffe35 100644
+index 5433d42..4e27d64 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabaseFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabaseFactory.kt
-@@ -10,13 +10,17 @@ import me.rerere.rikkahub.data.db.migrations.Migration_11_12
+@@ -10,13 +10,18 @@ import me.rerere.rikkahub.data.db.migrations.Migration_11_12
  import me.rerere.rikkahub.data.db.migrations.Migration_13_14
  import me.rerere.rikkahub.data.db.migrations.Migration_14_15
  import me.rerere.rikkahub.data.db.migrations.Migration_15_16
 +import me.rerere.rikkahub.data.db.migrations.Migration_25_26
++import me.rerere.rikkahub.data.db.migrations.Migration_26_27
  
  /** Shared schema, migrations and extensions for the app and staged backup validation. */
  internal object AppDatabaseFactory {
@@ -2534,16 +2535,16 @@ index 5433d42..2dffe35 100644
 -            .addMigrations(Migration_6_7, Migration_11_12, Migration_13_14, Migration_14_15, Migration_15_16)
 +            .addMigrations(
 +                Migration_6_7, Migration_11_12, Migration_13_14, Migration_14_15,
-+                Migration_15_16, Migration_25_26
++                Migration_15_16, Migration_25_26, Migration_26_27
 +            )
              .addCallback(object : RoomDatabase.Callback() {
                  override fun onOpen(db: SupportSQLiteDatabase) {
                      val dictDir = SimpleDictManager.extractDict(context)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/entity/ConversationEntity.kt b/app/src/main/java/me/rerere/rikkahub/data/db/entity/ConversationEntity.kt
-index ef590b7..ada92db 100644
+index ef590b7..2a2b8c8 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/db/entity/ConversationEntity.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/db/entity/ConversationEntity.kt
-@@ -32,4 +32,9 @@ data class ConversationEntity(
+@@ -32,4 +32,13 @@ data class ConversationEntity(
      val workspaceCwd: String = "",
      @ColumnInfo("folder_id", defaultValue = "")
      val folderId: String = "",
@@ -2552,6 +2553,10 @@ index ef590b7..ada92db 100644
 +    // 表现为"楼层不从摘要算"、"AI 还是读到全部前文"。
 +    @ColumnInfo("context_start_message_id", defaultValue = "")
 +    val contextStartMessageId: String = "",
++    // 历次压缩留下的起点（逗号分隔的 uuid，老的在前面）。
++    // 当前起点被删时，从后往前找第一个还在的，就能退回上一次压缩后的状态。
++    @ColumnInfo("context_start_history", defaultValue = "")
++    val contextStartHistory: String = "",
  )
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_25_26.kt b/app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_25_26.kt
 new file mode 100644
@@ -2579,6 +2584,39 @@ index 0000000..68bb53e
 +        Log.i(TAG, "migrate: add conversationentity.context_start_message_id")
 +        db.execSQL(
 +            "ALTER TABLE conversationentity ADD COLUMN context_start_message_id TEXT NOT NULL DEFAULT ''"
++        )
++    }
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_26_27.kt b/app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_26_27.kt
+new file mode 100644
+index 0000000..178634c
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_26_27.kt
+@@ -0,0 +1,27 @@
++package me.rerere.rikkahub.data.db.migrations
++
++import android.util.Log
++import androidx.room.migration.Migration
++import androidx.sqlite.db.SupportSQLiteDatabase
++
++private const val TAG = "Migration_26_27"
++
++/**
++ * 26 → 27：会话表多一列「历史上下文起点」。
++ *
++ * 之前只记一个起点。压缩两次之后删掉第二次的摘要，起点指向的那条消息没了，
++ * 代码就一路退回"全部消息"——第一次压缩等于白压。
++ *
++ * 这一列存历次压缩留下的起点（逗号分隔的 uuid，老的在前面）。
++ * 当前起点被删时，从后往前找第一个还在的，就能退回上一次压缩后的状态。
++ *
++ * 旧数据一律给空字符串，行为跟以前完全一样，不会把任何对话读坏。
++ */
++val Migration_26_27 = object : Migration(26, 27) {
++    override fun migrate(db: SupportSQLiteDatabase) {
++        Log.i(TAG, "migrate: add conversationentity.context_start_history")
++        db.execSQL(
++            "ALTER TABLE conversationentity ADD COLUMN context_start_history TEXT NOT NULL DEFAULT ''"
 +        )
 +    }
 +}
@@ -2814,20 +2852,24 @@ index e49be76..0cb0009 100644
 +    return text.substring(1, lastSlash)
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt b/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
-index 10a261e..3424d47 100644
+index 10a261e..59df495 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
-@@ -31,6 +31,9 @@ data class Conversation(
+@@ -31,6 +31,13 @@ data class Conversation(
      val workspaceCwd: String? = null,
      // 所属文件夹（助手内分组），null 表示未归入任何文件夹
      val folderId: Uuid? = null,
 +    // 上下文起点：压缩之后，AI 只从这条消息开始往后读，之前的聊天记录一条不删、照样留在屏幕上。
 +    // null 表示不压缩，全部消息都算进上下文。
 +    val contextStartMessageId: Uuid? = null,
++    // 历次压缩留下的起点，按时间先后排（老的在前面）。
++    // 压第二次的时候，第一次那个起点会被挪到这里存着——
++    // 删掉最新一次摘要，就自动退回到上一个，而不是一路退回"全部消息"。
++    val contextStartHistory: List<Uuid> = emptyList(),
      @Transient
      val newConversation: Boolean = false
  ) {
-@@ -48,6 +51,20 @@ data class Conversation(
+@@ -48,6 +55,35 @@ data class Conversation(
              return messageNodes.map { node -> node.messages[node.selectIndex] }
          }
  
@@ -2840,15 +2882,30 @@ index 10a261e..3424d47 100644
 +    val contextMessages
 +        get(): List<UIMessage> {
 +            val all = currentMessages
-+            val startId = contextStartMessageId ?: return all
-+            val index = all.indexOfFirst { it.id == startId }
-+            return if (index >= 0) all.subList(index, all.size) else all
++            if (all.isEmpty()) return all
++
++            // 1) 当前起点还在，就从它开始
++            contextStartMessageId?.let { startId ->
++                val index = all.indexOfFirst { it.id == startId }
++                if (index >= 0) return all.subList(index, all.size)
++            }
++
++            // 2) 当前起点被删了：从历史起点里从近到远找第一个还在的
++            //    这样"压两次、删掉第二次的摘要"就能退回第一次压缩后的状态，
++            //    而不是一路退回最开头（以前就是这个毛病）。
++            contextStartHistory.asReversed().forEach { oldId ->
++                val index = all.indexOfFirst { it.id == oldId }
++                if (index >= 0) return all.subList(index, all.size)
++            }
++
++            // 3) 一个都找不到，才退回全部
++            return all
 +        }
 +
      fun getMessageNodeByMessage(message: UIMessage): MessageNode? {
          return messageNodes.firstOrNull { node -> node.messages.contains(message) }
      }
-@@ -59,7 +76,17 @@ data class Conversation(
+@@ -59,7 +95,17 @@ data class Conversation(
      fun updateCurrentMessages(messages: List<UIMessage>): Conversation {
          val newNodes = this.messageNodes.toMutableList()
  
@@ -2926,22 +2983,27 @@ index 0000000..db44728
 +    return result
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt
-index d2f2753..7d939c3 100644
+index d2f2753..4a1eeae 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt
-@@ -366,6 +366,7 @@ class ConversationRepository(
+@@ -366,6 +366,8 @@ class ConversationRepository(
              lorebookIds = JsonInstant.encodeToString(conversation.lorebookIds),
              workspaceCwd = conversation.workspaceCwd ?: "",
              folderId = conversation.folderId?.toString() ?: "",
 +            contextStartMessageId = conversation.contextStartMessageId?.toString() ?: "",
++            contextStartHistory = conversation.contextStartHistory.joinToString(",") { it.toString() },
          )
      }
  
-@@ -387,6 +388,7 @@ class ConversationRepository(
+@@ -387,6 +389,11 @@ class ConversationRepository(
              lorebookIds = JsonInstant.decodeFromString(conversationEntity.lorebookIds),
              workspaceCwd = conversationEntity.workspaceCwd.ifEmpty { null },
              folderId = conversationEntity.folderId.ifEmpty { null }?.let { Uuid.parse(it) },
 +            contextStartMessageId = conversationEntity.contextStartMessageId.ifEmpty { null }?.let { Uuid.parse(it) },
++            contextStartHistory = conversationEntity.contextStartHistory
++                .split(",")
++                .mapNotNull { it.trim().ifEmpty { null } }
++                .mapNotNull { runCatching { Uuid.parse(it) }.getOrNull() },
          )
      }
  
@@ -3809,7 +3871,7 @@ index 0000000..eda38db
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..36e9b8b 100644
+index 22abacc..1e35aae 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -72,6 +72,7 @@ import me.rerere.rikkahub.data.model.AssistantAffectScope
@@ -3891,7 +3953,7 @@ index 22abacc..36e9b8b 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1003,27 @@ class ChatService(
+@@ -986,15 +1003,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -3899,9 +3961,6 @@ index 22abacc..36e9b8b 100644
 -        val newMessageNodes = buildList {
 -            compressedSummaries.forEach { summary ->
 -                add(UIMessage.user(summary).toMessageNode())
--            }
--            addAll(messagesToKeep.map { it.toMessageNode() })
--        }
 +        // 原文一条都不删，只把摘要接在原对话的末尾，然后记一个「上下文起点」。
 +        //
 +        // 原来这里是整个 messageNodes 换成「摘要 + 最近 N 条」——前面的聊天记录当场消失，
@@ -3919,14 +3978,26 @@ index 22abacc..36e9b8b 100644
 +        val newMessageNodes = nodesToCompact +
 +                summaryMessages.map { it.toMessageNode() } +
 +                nodesToKeep
++        // 这一次压缩的起点 = 第一条摘要
++        val newStartId = summaryMessages.firstOrNull()?.id
++        // 旧起点挪进历史：压第二次的时候，第一次那个起点不能丢，
++        // 不然删掉第二次的摘要就没法退回第一次压缩后的状态。
++        val history = buildList {
++            addAll(conversation.contextStartHistory)
++            conversation.contextStartMessageId?.let { prev ->
++                if (prev != newStartId && prev !in this) add(prev)
+             }
+-            addAll(messagesToKeep.map { it.toMessageNode() })
+         }
          val newConversation = conversation.copy(
              messageNodes = newMessageNodes,
 +            // 起点指向第一条摘要：从它开始往后算上下文
-+            contextStartMessageId = summaryMessages.firstOrNull()?.id,
++            contextStartMessageId = newStartId,
++            contextStartHistory = history,
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1225,7 @@ class ChatService(
+@@ -1196,7 +1236,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -3935,7 +4006,7 @@ index 22abacc..36e9b8b 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1236,11 @@ class ChatService(
+@@ -1207,7 +1247,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -3990,7 +4061,7 @@ index 0000000..dc8f74d
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
-index 45c3d83..61952f9 100644
+index 45c3d83..25764bd 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 @@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
@@ -4601,9 +4672,9 @@ index 45c3d83..61952f9 100644
 +                    modelListState.open()
 +                }
 +
-+                // 思考强度：原来在输入框那排（模型/搜索/思考），那排收掉之后它没地方去了
-+                val reasoningModel = settings.getCurrentChatModel()
-+                if (reasoningModel?.abilities?.contains(ModelAbility.REASONING) == true) {
++                // 思考强度：原来在输入框那排（模型/搜索/思考），那排收掉之后它没地方去了。
++                // 只在模型真的标了"支持推理"时才出现——deepseek 这类有，gemini-4-argon 没有。
++                if (settings.getCurrentChatModel()?.abilities?.contains(ModelAbility.REASONING) == true) {
 +                    item(
 +                        icon = HugeIcons.Zap,
 +                        label = "思考强度",
