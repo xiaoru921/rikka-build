@@ -12705,7 +12705,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..eec6fcb 100644
+index 6f7f137..7af81bc 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -12765,7 +12765,23 @@ index 6f7f137..eec6fcb 100644
      onClickSuggestion: (String) -> Unit = {},
      onTranslate: ((UIMessage, java.util.Locale) -> Unit)? = null,
      onClearTranslation: (UIMessage) -> Unit = {},
-@@ -312,6 +322,15 @@ private fun ChatListNormal(
+@@ -169,6 +179,7 @@ fun ChatList(
+                 onForkMessage = onForkMessage,
+                 onDelete = onDelete,
+                 onUpdateMessage = onUpdateMessage,
++                onSetContextStart = onSetContextStart,
+                 onClickSuggestion = onClickSuggestion,
+                 onTranslate = onTranslate,
+                 onClearTranslation = onClearTranslation,
+@@ -199,6 +210,7 @@ private fun ChatListNormal(
+     onForkMessage: (UIMessage) -> Unit,
+     onDelete: (UIMessage) -> Unit,
+     onUpdateMessage: (MessageNode) -> Unit,
++    onSetContextStart: (Uuid?) -> Unit = {},
+     onClickSuggestion: (String) -> Unit,
+     onTranslate: ((UIMessage, java.util.Locale) -> Unit)?,
+     onClearTranslation: (UIMessage) -> Unit,
+@@ -312,6 +324,15 @@ private fun ChatListNormal(
                      .hazeSource(state = hazeState)
                      .padding(top = innerPadding.calculateTopPadding()),
              ) {
@@ -12781,7 +12797,7 @@ index 6f7f137..eec6fcb 100644
              itemsIndexed(
                  items = conversation.messageNodes,
                  key = { index, item -> item.id },
-@@ -329,42 +348,54 @@ private fun ChatListNormal(
+@@ -329,42 +350,54 @@ private fun ChatListNormal(
                          selectedKeys = selectedItems,
                          enabled = selecting,
                      ) {
@@ -12872,7 +12888,7 @@ index 6f7f137..eec6fcb 100644
                      }
                  }
              }
-@@ -603,6 +634,9 @@ private fun ChatListPreview(
+@@ -603,6 +636,9 @@ private fun ChatListPreview(
      onJumpToMessage: (Int) -> Unit
  ) {
      var searchQuery by remember { mutableStateOf("") }
@@ -12882,7 +12898,7 @@ index 6f7f137..eec6fcb 100644
  
      // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
      val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-@@ -617,8 +651,9 @@ private fun ChatListPreview(
+@@ -617,8 +653,9 @@ private fun ChatListPreview(
      Column(
          modifier = Modifier
              .padding(top = innerPadding.calculateTopPadding())
@@ -12894,7 +12910,7 @@ index 6f7f137..eec6fcb 100644
      ) {
          // 搜索框
          OutlinedTextField(
-@@ -673,9 +708,19 @@ private fun ChatListPreview(
+@@ -673,9 +710,19 @@ private fun ChatListPreview(
                          ),
                      horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                  ) {
@@ -12915,7 +12931,7 @@ index 6f7f137..eec6fcb 100644
                      ) {
                          Row(
                              modifier = Modifier
-@@ -846,4 +891,4 @@ private fun BoxScope.MessageJumper(
+@@ -846,4 +893,4 @@ private fun BoxScope.MessageJumper(
              }
          }
      }
