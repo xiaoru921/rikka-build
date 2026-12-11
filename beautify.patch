@@ -6548,7 +6548,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..3ad90ac 100644
+index a18dd69..82ef186 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,9 +10,11 @@ import androidx.compose.animation.slideOutVertically
@@ -6660,7 +6660,7 @@ index a18dd69..3ad90ac 100644
 +    // 当前会话的上下文起点（压缩后 AI 从这条开始读）
 +    contextStartMessageId: Uuid? = null,
 +    // 点「设为 / 取消上下文起点」时回调；传 null 表示取消
-+    onSetContextStart: (Uuid?) -> Unit = {},
++    onContextStartToggle: (Uuid?) -> Unit = {},
      modifier: Modifier = Modifier,
      loading: Boolean = false,
      model: Model? = null,
@@ -6951,7 +6951,7 @@ index a18dd69..3ad90ac 100644
 +            // 这条消息是不是当前起点
 +            isContextStartPoint = contextStartMessageId == message.id,
 +            onToggleContextStart = {
-+                onSetContextStart(
++                onContextStartToggle(
 +                    if (contextStartMessageId == message.id) null else message.id
 +                )
 +            },
@@ -12705,7 +12705,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..788ceb4 100644
+index 6f7f137..eec6fcb 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -12827,7 +12827,7 @@ index 6f7f137..788ceb4 100644
 +                                node = node,
 +                                onUpdateNode = onUpdateMessage,
 +                                contextStartMessageId = conversation.contextStartMessageId,
-+                                onSetContextStart = onSetContextStart,
++                                onContextStartToggle = onSetContextStart,
 +                                // 楼层一直是连续的：第几条就是第几楼。
 +                                // 压缩只是在中间插了一条摘要，楼层照样从头排到尾，
 +                                // 这样"最后一楼是第几"就能看出这个对话一共聊了多少。
