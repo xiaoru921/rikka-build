@@ -2852,7 +2852,7 @@ index e49be76..0cb0009 100644
 +    return text.substring(1, lastSlash)
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt b/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
-index 10a261e..59df495 100644
+index 10a261e..127f2eb 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
 @@ -31,6 +31,13 @@ data class Conversation(
@@ -2898,7 +2898,7 @@ index 10a261e..59df495 100644
 +                if (index >= 0) return all.subList(index, all.size)
 +            }
 +
-+            // 3) 一个都找不到，才退回全部
++            // 3) 都没有，就退回全部（可以用 ⋯ 里的「设为上下文起点」手动指定）
 +            return all
 +        }
 +
@@ -6548,7 +6548,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..9af8c67 100644
+index a18dd69..feb66f1 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,9 +10,11 @@ import androidx.compose.animation.slideOutVertically
@@ -6649,16 +6649,20 @@ index a18dd69..9af8c67 100644
  import me.rerere.rikkahub.utils.openUrl
  import me.rerere.rikkahub.utils.urlDecode
  import java.util.Locale
-@@ -100,6 +129,8 @@ import kotlin.time.Duration.Companion.milliseconds
+@@ -100,6 +129,12 @@ import kotlin.time.Duration.Companion.milliseconds
  @Composable
  fun ChatMessage(
      node: MessageNode,
 +    // 切换这条消息的版本（< 3/3 >）时回调，把新的 selectIndex 传回去
 +    onUpdateNode: (MessageNode) -> Unit = {},
++    // 当前会话的上下文起点（压缩后 AI 从这条开始读）
++    contextStartMessageId: Uuid? = null,
++    // 点「设为 / 取消上下文起点」时回调；传 null 表示取消
++    onSetContextStart: (Uuid?) -> Unit = {},
      modifier: Modifier = Modifier,
      loading: Boolean = false,
      model: Model? = null,
-@@ -117,14 +148,48 @@ fun ChatMessage(
+@@ -117,14 +152,48 @@ fun ChatMessage(
      onClearTranslation: (UIMessage) -> Unit = {},
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
@@ -6711,7 +6715,7 @@ index a18dd69..9af8c67 100644
      )
      var showActionsSheet by remember { mutableStateOf(false) }
      var showSelectCopySheet by remember { mutableStateOf(false) }
-@@ -133,49 +198,168 @@ fun ChatMessage(
+@@ -133,49 +202,168 @@ fun ChatMessage(
      val colorScheme = MaterialTheme.colorScheme
      Column(
          modifier = modifier.fillMaxWidth(),
@@ -6914,7 +6918,7 @@ index a18dd69..9af8c67 100644
              }
          }
  
-@@ -202,7 +386,16 @@ fun ChatMessage(
+@@ -202,7 +390,16 @@ fun ChatMessage(
                          showActionsSheet = true
                      },
                      onTranslate = onTranslate,
@@ -6932,7 +6936,7 @@ index a18dd69..9af8c67 100644
                  )
              }
          }
-@@ -247,7 +440,24 @@ fun ChatMessage(
+@@ -247,7 +444,32 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -6941,6 +6945,14 @@ index a18dd69..9af8c67 100644
 +            // 从底部那排收进来的几项
 +            onCopyPlain = {
 +                context.copyMessageToClipboard(message)
++            },
++            // 这条消息是不是当前起点
++            isContextStartPoint = contextStartMessageId == message.id,
++            hasContextStartPoint = contextStartMessageId != null,
++            onToggleContextStart = {
++                onSetContextStart(
++                    if (contextStartMessageId == message.id) null else message.id
++                )
 +            },
 +            onExcerpt = {
 +                val textContent = message.parts
@@ -6958,7 +6970,7 @@ index a18dd69..9af8c67 100644
          )
      }
  
-@@ -261,6 +471,156 @@ fun ChatMessage(
+@@ -261,6 +483,156 @@ fun ChatMessage(
      }
  }
  
@@ -7115,7 +7127,7 @@ index a18dd69..9af8c67 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +633,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +645,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -7126,7 +7138,7 @@ index a18dd69..9af8c67 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +644,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +656,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7162,7 +7174,7 @@ index a18dd69..9af8c67 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -324,7 +716,11 @@ private fun MessagePartsBlock(
+@@ -324,7 +728,11 @@ private fun MessagePartsBlock(
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7175,7 +7187,7 @@ index a18dd69..9af8c67 100644
                          ),
                      ) { step ->
                          when (step) {
-@@ -365,52 +761,126 @@ private fun MessagePartsBlock(
+@@ -365,52 +773,126 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7334,7 +7346,7 @@ index a18dd69..9af8c67 100644
                                  }
                              }
                          }
-@@ -420,10 +890,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +902,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -7356,7 +7368,7 @@ index a18dd69..9af8c67 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..24c8428 100644
+index 20f0c33..a8ccbf0 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 @@ -8,13 +8,18 @@ import androidx.compose.foundation.layout.Column
@@ -7378,7 +7390,15 @@ index 20f0c33..24c8428 100644
  import androidx.compose.material3.MaterialTheme
  import androidx.compose.material3.ModalBottomSheet
  import androidx.compose.material3.ProvideTextStyle
-@@ -47,6 +52,7 @@ import me.rerere.hugeicons.stroke.Edit01
+@@ -41,12 +46,15 @@ import me.rerere.ai.provider.Model
+ import me.rerere.ai.ui.UIMessage
+ import me.rerere.ai.ui.UIMessagePart
+ import me.rerere.hugeicons.HugeIcons
++import me.rerere.hugeicons.stroke.Book04
++import me.rerere.hugeicons.stroke.Cancel01
+ import me.rerere.hugeicons.stroke.Copy01
+ import me.rerere.hugeicons.stroke.Delete01
+ import me.rerere.hugeicons.stroke.Edit01
  import me.rerere.hugeicons.stroke.FavouriteCircle
  import me.rerere.hugeicons.stroke.GitFork
  import me.rerere.hugeicons.stroke.MoreVertical
@@ -7386,7 +7406,7 @@ index 20f0c33..24c8428 100644
  import me.rerere.hugeicons.stroke.Refresh03
  import me.rerere.hugeicons.stroke.Share04
  import me.rerere.hugeicons.stroke.StopCircle
-@@ -54,15 +60,18 @@ import me.rerere.hugeicons.stroke.TextSelection
+@@ -54,15 +62,18 @@ import me.rerere.hugeicons.stroke.TextSelection
  import me.rerere.hugeicons.stroke.Translate
  import me.rerere.hugeicons.stroke.VolumeHigh
  import me.rerere.hugeicons.stroke.WebDesign01
@@ -7405,12 +7425,16 @@ index 20f0c33..24c8428 100644
  import me.rerere.rikkahub.utils.toMessageTimeString
  import java.util.Locale
  
-@@ -75,9 +84,12 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -75,9 +86,16 @@ fun ColumnScope.ChatMessageActionButtons(
      onOpenActionSheet: () -> Unit,
      onTranslate: ((UIMessage, Locale) -> Unit)? = null,
      onClearTranslation: (UIMessage) -> Unit = {},
 +    // 做书摘（放到这一排里）
 +    onExcerpt: (() -> Unit)? = null,
++    // 上下文起点：这条是不是起点、整个会话有没有起点、点了是设还是取消
++    isContextStartPoint: Boolean = false,
++    hasContextStartPoint: Boolean = false,
++    onToggleContextStart: (() -> Unit)? = null,
  ) {
      val context = LocalContext.current
      val settings = LocalSettings.current
@@ -7418,7 +7442,7 @@ index 20f0c33..24c8428 100644
      var isPendingDelete by remember { mutableStateOf(false) }
      var showTranslateDialog by remember { mutableStateOf(false) }
      var showRegenerateConfirm by remember { mutableStateOf(false) }
-@@ -89,124 +101,69 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -89,124 +107,69 @@ fun ColumnScope.ChatMessageActionButtons(
          }
      }
  
@@ -7593,7 +7617,7 @@ index 20f0c33..24c8428 100644
          }
      }
  
-@@ -254,7 +211,13 @@ fun ChatMessageActionsSheet(
+@@ -254,7 +217,13 @@ fun ChatMessageActionsSheet(
      isFavorite: Boolean = false,
      onToggleFavorite: (() -> Unit)? = null,
      onWebViewPreview: () -> Unit,
@@ -7608,7 +7632,7 @@ index 20f0c33..24c8428 100644
  ) {
      ModalBottomSheet(
          onDismissRequest = onDismissRequest,
-@@ -263,83 +226,128 @@ fun ChatMessageActionsSheet(
+@@ -263,83 +232,128 @@ fun ChatMessageActionsSheet(
          Column(
              modifier = Modifier
                  .fillMaxWidth()
@@ -7772,7 +7796,7 @@ index 20f0c33..24c8428 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Edit01,
-@@ -348,7 +356,7 @@ fun ChatMessageActionsSheet(
+@@ -348,7 +362,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.edit),
@@ -7781,7 +7805,7 @@ index 20f0c33..24c8428 100644
                      )
                  }
              }
-@@ -360,13 +368,15 @@ fun ChatMessageActionsSheet(
+@@ -360,13 +374,15 @@ fun ChatMessageActionsSheet(
                      onShare()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7798,7 +7822,7 @@ index 20f0c33..24c8428 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Share04,
-@@ -375,7 +385,7 @@ fun ChatMessageActionsSheet(
+@@ -375,7 +391,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.share),
@@ -7807,7 +7831,7 @@ index 20f0c33..24c8428 100644
                      )
                  }
              }
-@@ -387,13 +397,15 @@ fun ChatMessageActionsSheet(
+@@ -387,13 +403,15 @@ fun ChatMessageActionsSheet(
                      onFork()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7824,7 +7848,7 @@ index 20f0c33..24c8428 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.GitFork,
-@@ -402,7 +414,7 @@ fun ChatMessageActionsSheet(
+@@ -402,7 +420,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.create_fork),
@@ -7833,7 +7857,7 @@ index 20f0c33..24c8428 100644
                      )
                  }
              }
-@@ -414,25 +426,27 @@ fun ChatMessageActionsSheet(
+@@ -414,25 +432,60 @@ fun ChatMessageActionsSheet(
                          onToggleFavorite()
                      },
                      shape = MaterialTheme.shapes.medium,
@@ -7861,10 +7885,43 @@ index 20f0c33..24c8428 100644
                              ),
 -                            style = MaterialTheme.typography.titleMedium,
 +                            style = MaterialTheme.typography.bodyLarge,
++                        )
++                    }
++                }
++            }
++
++            // 上下文起点：压缩之后 AI 从这条开始读。
++            // 你（user）点一下就设上，再点一下取消；不用它的话，全部消息都进上下文。
++            onToggleContextStart?.let { toggle ->
++                val label = if (isContextStartPoint) "取消上下文起点" else "设为上下文起点"
++                Card(
++                    onClick = {
++                        onDismissRequest()
++                        toggle()
++                    },
++                    shape = MaterialTheme.shapes.medium,
++                    modifier = Modifier.height(56.dp)
++                ) {
++                    Row(
++                        verticalAlignment = Alignment.CenterVertically,
++                        horizontalArrangement = Arrangement.spacedBy(12.dp),
++                        modifier = Modifier
++                            .padding(horizontal = 12.dp)
++                            .fillMaxWidth()
++                            .fillMaxHeight()
++                    ) {
++                        Icon(
++                            imageVector = if (isContextStartPoint) HugeIcons.Cancel01 else HugeIcons.Book04,
++                            contentDescription = null,
++                            modifier = Modifier.size(22.dp)
++                        )
++                        Text(
++                            text = label,
++                            style = MaterialTheme.typography.bodyLarge,
                          )
                      }
                  }
-@@ -445,6 +459,7 @@ fun ChatMessageActionsSheet(
+@@ -445,6 +498,7 @@ fun ChatMessageActionsSheet(
                      onDelete()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7872,7 +7929,7 @@ index 20f0c33..24c8428 100644
                  colors = CardDefaults.cardColors(
                      containerColor = MaterialTheme.colorScheme.errorContainer
                  )
-@@ -453,8 +468,9 @@ fun ChatMessageActionsSheet(
+@@ -453,8 +507,9 @@ fun ChatMessageActionsSheet(
                      verticalAlignment = Alignment.CenterVertically,
                      horizontalArrangement = Arrangement.spacedBy(16.dp),
                      modifier = Modifier
@@ -7883,7 +7940,7 @@ index 20f0c33..24c8428 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Delete01,
-@@ -463,7 +479,7 @@ fun ChatMessageActionsSheet(
+@@ -463,7 +518,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.delete),
@@ -12648,7 +12705,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..1034299 100644
+index 6f7f137..788ceb4 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -12699,7 +12756,16 @@ index 6f7f137..1034299 100644
  import me.rerere.rikkahub.ui.components.ui.ErrorCardsDisplay
  import me.rerere.rikkahub.ui.components.ui.ListSelectableItem
  import me.rerere.rikkahub.ui.components.ui.RabbitLoadingIndicator
-@@ -312,6 +320,15 @@ private fun ChatListNormal(
+@@ -127,6 +135,8 @@ fun ChatList(
+     onForkMessage: (UIMessage) -> Unit = {},
+     onDelete: (UIMessage) -> Unit = {},
+     onUpdateMessage: (MessageNode) -> Unit = {},
++    // 手动设/取消上下文起点（压缩用的那条分界线）
++    onSetContextStart: (Uuid?) -> Unit = {},
+     onClickSuggestion: (String) -> Unit = {},
+     onTranslate: ((UIMessage, java.util.Locale) -> Unit)? = null,
+     onClearTranslation: (UIMessage) -> Unit = {},
+@@ -312,6 +322,15 @@ private fun ChatListNormal(
                      .hazeSource(state = hazeState)
                      .padding(top = innerPadding.calculateTopPadding()),
              ) {
@@ -12715,7 +12781,7 @@ index 6f7f137..1034299 100644
              itemsIndexed(
                  items = conversation.messageNodes,
                  key = { index, item -> item.id },
-@@ -329,42 +346,51 @@ private fun ChatListNormal(
+@@ -329,42 +348,54 @@ private fun ChatListNormal(
                          selectedKeys = selectedItems,
                          enabled = selecting,
                      ) {
@@ -12760,11 +12826,14 @@ index 6f7f137..1034299 100644
 +                            ChatMessage(
 +                                node = node,
 +                                onUpdateNode = onUpdateMessage,
++                                contextStartMessageId = conversation.contextStartMessageId,
++                                onSetContextStart = onSetContextStart,
 +                                // 楼层一直是连续的：第几条就是第几楼。
 +                                // 压缩只是在中间插了一条摘要，楼层照样从头排到尾，
 +                                // 这样"最后一楼是第几"就能看出这个对话一共聊了多少。
 +                                messageIndex = index + 1,
-+                                isContextStart = false,
++                                // 这条就是上下文起点时，楼层后面带「· 起点」
++                                isContextStart = conversation.contextStartMessageId == node.currentMessage.id,
 +                                model = node.currentMessage.modelId?.let(modelById::get),
 +                                assistant = assistant,
 +                                loading = loading && index == lastMessageIndex,
@@ -12803,7 +12872,7 @@ index 6f7f137..1034299 100644
                      }
                  }
              }
-@@ -603,6 +629,9 @@ private fun ChatListPreview(
+@@ -603,6 +634,9 @@ private fun ChatListPreview(
      onJumpToMessage: (Int) -> Unit
  ) {
      var searchQuery by remember { mutableStateOf("") }
@@ -12813,7 +12882,7 @@ index 6f7f137..1034299 100644
  
      // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
      val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-@@ -617,8 +646,9 @@ private fun ChatListPreview(
+@@ -617,8 +651,9 @@ private fun ChatListPreview(
      Column(
          modifier = Modifier
              .padding(top = innerPadding.calculateTopPadding())
@@ -12825,7 +12894,7 @@ index 6f7f137..1034299 100644
      ) {
          // 搜索框
          OutlinedTextField(
-@@ -673,9 +703,19 @@ private fun ChatListPreview(
+@@ -673,9 +708,19 @@ private fun ChatListPreview(
                          ),
                      horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                  ) {
@@ -12846,7 +12915,7 @@ index 6f7f137..1034299 100644
                      ) {
                          Row(
                              modifier = Modifier
-@@ -846,4 +886,4 @@ private fun BoxScope.MessageJumper(
+@@ -846,4 +891,4 @@ private fun BoxScope.MessageJumper(
              }
          }
      }
@@ -12854,7 +12923,7 @@ index 6f7f137..1034299 100644
 +}
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-index 5460f45..b221bbe 100644
+index 5460f45..c1b8fa4 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 @@ -2,9 +2,11 @@ package me.rerere.rikkahub.ui.pages.chat
@@ -12994,7 +13063,7 @@ index 5460f45..b221bbe 100644
      val attachmentPickerActions = rememberChatAttachmentPickerActions(
          inputState = inputState,
          setting = setting,
-@@ -307,218 +332,253 @@ private fun ChatPageContent(
+@@ -307,218 +332,259 @@ private fun ChatPageContent(
  
      TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
  
@@ -13272,9 +13341,14 @@ index 5460f45..b221bbe 100644
 +                            vm.deleteMessage(it)
                          }
 -                        inputState.clearInput()
--                    },
+                     },
 -                    onUpdateChatModel = {
 -                        vm.setChatModel(assistant = setting.getCurrentAssistant(), model = it)
++                    // ⋯ 里的「设为 / 取消上下文起点」：传 null 表示取消
++                    onSetContextStart = { startId ->
++                        vm.updateConversation(
++                            conversation.copy(contextStartMessageId = startId)
++                        )
                      },
 -                    onUpdateAssistant = {
 -                        vm.updateSettings(
@@ -13431,7 +13505,7 @@ index 5460f45..b221bbe 100644
              )
          }
  
-@@ -531,6 +591,8 @@ private fun ChatPageContent(
+@@ -531,6 +597,8 @@ private fun ChatPageContent(
                  vm = vm,
                  attachmentPickerActions = attachmentPickerActions,
                  onStartVoiceMode = onStartVoiceMode,
@@ -13440,7 +13514,7 @@ index 5460f45..b221bbe 100644
                  onDismiss = { showFilesSheet = false },
              )
          }
-@@ -546,6 +608,9 @@ private fun ChatFilesPickerSheet(
+@@ -546,6 +614,9 @@ private fun ChatFilesPickerSheet(
      vm: ChatVM,
      attachmentPickerActions: ChatAttachmentPickerActions,
      onStartVoiceMode: () -> Unit,
@@ -13450,7 +13524,7 @@ index 5460f45..b221bbe 100644
      onDismiss: () -> Unit,
  ) {
      val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-@@ -593,6 +658,8 @@ private fun ChatFilesPickerSheet(
+@@ -593,6 +664,8 @@ private fun ChatFilesPickerSheet(
                  vm.updateConversation(it)
                  vm.saveConversationAsync()
              },
@@ -13459,7 +13533,7 @@ index 5460f45..b221bbe 100644
              showInjectionSheet = showInjectionSheet,
              onShowInjectionSheetChange = { showInjectionSheet = it },
              showCompressDialog = showCompressDialog,
-@@ -622,6 +689,7 @@ private fun ChatFilesPickerSheet(
+@@ -622,6 +695,7 @@ private fun ChatFilesPickerSheet(
  private fun TopBar(
      settings: Settings,
      conversation: Conversation,
@@ -13467,7 +13541,7 @@ index 5460f45..b221bbe 100644
      drawerState: DrawerState,
      bigScreen: Boolean,
      previewMode: Boolean,
-@@ -636,6 +704,16 @@ private fun TopBar(
+@@ -636,6 +710,16 @@ private fun TopBar(
      }
  
      TopAppBar(
@@ -13484,7 +13558,7 @@ index 5460f45..b221bbe 100644
          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
          navigationIcon = {
              if (!bigScreen) {
-@@ -660,6 +738,8 @@ private fun TopBar(
+@@ -660,6 +744,8 @@ private fun TopBar(
                  },
                  color = Color.Transparent,
              ) {
@@ -13493,7 +13567,7 @@ index 5460f45..b221bbe 100644
                  Column {
                      val assistant = settings.getCurrentAssistant()
                      val model = settings.getCurrentChatModel()
-@@ -667,7 +747,7 @@ private fun TopBar(
+@@ -667,7 +753,7 @@ private fun TopBar(
                      Text(
                          text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                          maxLines = 1,
@@ -13502,7 +13576,7 @@ index 5460f45..b221bbe 100644
                          overflow = TextOverflow.Ellipsis,
                      )
                      if (model != null && provider != null) {
-@@ -676,9 +756,7 @@ private fun TopBar(
+@@ -676,9 +762,7 @@ private fun TopBar(
                              overflow = TextOverflow.Ellipsis,
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
