@@ -6548,7 +6548,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..e9d3099 100644
+index a18dd69..3ad90ac 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,9 +10,11 @@ import androidx.compose.animation.slideOutVertically
@@ -6631,7 +6631,7 @@ index a18dd69..e9d3099 100644
  import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
  import me.rerere.rikkahub.ui.components.richtext.buildMarkdownPreviewHtml
  import me.rerere.rikkahub.ui.components.webview.WebViewContentCache
-@@ -89,9 +110,17 @@ import me.rerere.rikkahub.ui.context.LocalNavController
+@@ -89,17 +110,32 @@ import me.rerere.rikkahub.ui.context.LocalNavController
  import me.rerere.rikkahub.ui.modifier.shimmer
  import me.rerere.rikkahub.ui.context.LocalSettings
  import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
@@ -6649,7 +6649,9 @@ index a18dd69..e9d3099 100644
  import me.rerere.rikkahub.utils.openUrl
  import me.rerere.rikkahub.utils.urlDecode
  import java.util.Locale
-@@ -100,6 +129,12 @@ import kotlin.time.Duration.Companion.milliseconds
++import kotlin.uuid.Uuid
+ import kotlin.time.Duration.Companion.milliseconds
+ 
  @Composable
  fun ChatMessage(
      node: MessageNode,
@@ -6662,7 +6664,7 @@ index a18dd69..e9d3099 100644
      modifier: Modifier = Modifier,
      loading: Boolean = false,
      model: Model? = null,
-@@ -117,14 +152,48 @@ fun ChatMessage(
+@@ -117,14 +153,48 @@ fun ChatMessage(
      onClearTranslation: (UIMessage) -> Unit = {},
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
@@ -6715,7 +6717,7 @@ index a18dd69..e9d3099 100644
      )
      var showActionsSheet by remember { mutableStateOf(false) }
      var showSelectCopySheet by remember { mutableStateOf(false) }
-@@ -133,49 +202,168 @@ fun ChatMessage(
+@@ -133,49 +203,168 @@ fun ChatMessage(
      val colorScheme = MaterialTheme.colorScheme
      Column(
          modifier = modifier.fillMaxWidth(),
@@ -6918,7 +6920,7 @@ index a18dd69..e9d3099 100644
              }
          }
  
-@@ -202,7 +390,16 @@ fun ChatMessage(
+@@ -202,7 +391,16 @@ fun ChatMessage(
                          showActionsSheet = true
                      },
                      onTranslate = onTranslate,
@@ -6936,7 +6938,7 @@ index a18dd69..e9d3099 100644
                  )
              }
          }
-@@ -247,7 +444,31 @@ fun ChatMessage(
+@@ -247,7 +445,31 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -6969,7 +6971,7 @@ index a18dd69..e9d3099 100644
          )
      }
  
-@@ -261,6 +482,156 @@ fun ChatMessage(
+@@ -261,6 +483,156 @@ fun ChatMessage(
      }
  }
  
@@ -7126,7 +7128,7 @@ index a18dd69..e9d3099 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +644,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +645,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -7137,7 +7139,7 @@ index a18dd69..e9d3099 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +655,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +656,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7173,7 +7175,7 @@ index a18dd69..e9d3099 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -324,7 +727,11 @@ private fun MessagePartsBlock(
+@@ -324,7 +728,11 @@ private fun MessagePartsBlock(
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7186,7 +7188,7 @@ index a18dd69..e9d3099 100644
                          ),
                      ) { step ->
                          when (step) {
-@@ -365,52 +772,126 @@ private fun MessagePartsBlock(
+@@ -365,52 +773,126 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7345,7 +7347,7 @@ index a18dd69..e9d3099 100644
                                  }
                              }
                          }
-@@ -420,10 +901,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +902,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
