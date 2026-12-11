@@ -6548,7 +6548,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..feb66f1 100644
+index a18dd69..e9d3099 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,9 +10,11 @@ import androidx.compose.animation.slideOutVertically
@@ -6936,7 +6936,7 @@ index a18dd69..feb66f1 100644
                  )
              }
          }
-@@ -247,7 +444,32 @@ fun ChatMessage(
+@@ -247,7 +444,31 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -6948,7 +6948,6 @@ index a18dd69..feb66f1 100644
 +            },
 +            // 这条消息是不是当前起点
 +            isContextStartPoint = contextStartMessageId == message.id,
-+            hasContextStartPoint = contextStartMessageId != null,
 +            onToggleContextStart = {
 +                onSetContextStart(
 +                    if (contextStartMessageId == message.id) null else message.id
@@ -6970,7 +6969,7 @@ index a18dd69..feb66f1 100644
          )
      }
  
-@@ -261,6 +483,156 @@ fun ChatMessage(
+@@ -261,6 +482,156 @@ fun ChatMessage(
      }
  }
  
@@ -7127,7 +7126,7 @@ index a18dd69..feb66f1 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +645,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +644,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -7138,7 +7137,7 @@ index a18dd69..feb66f1 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +656,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +655,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7174,7 +7173,7 @@ index a18dd69..feb66f1 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -324,7 +728,11 @@ private fun MessagePartsBlock(
+@@ -324,7 +727,11 @@ private fun MessagePartsBlock(
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7187,7 +7186,7 @@ index a18dd69..feb66f1 100644
                          ),
                      ) { step ->
                          when (step) {
-@@ -365,52 +773,126 @@ private fun MessagePartsBlock(
+@@ -365,52 +772,126 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7346,7 +7345,7 @@ index a18dd69..feb66f1 100644
                                  }
                              }
                          }
-@@ -420,10 +902,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +901,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -7368,7 +7367,7 @@ index a18dd69..feb66f1 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..a8ccbf0 100644
+index 20f0c33..e3c8fe2 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 @@ -8,13 +8,18 @@ import androidx.compose.foundation.layout.Column
@@ -7425,16 +7424,12 @@ index 20f0c33..a8ccbf0 100644
  import me.rerere.rikkahub.utils.toMessageTimeString
  import java.util.Locale
  
-@@ -75,9 +86,16 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -75,9 +86,12 @@ fun ColumnScope.ChatMessageActionButtons(
      onOpenActionSheet: () -> Unit,
      onTranslate: ((UIMessage, Locale) -> Unit)? = null,
      onClearTranslation: (UIMessage) -> Unit = {},
 +    // 做书摘（放到这一排里）
 +    onExcerpt: (() -> Unit)? = null,
-+    // 上下文起点：这条是不是起点、整个会话有没有起点、点了是设还是取消
-+    isContextStartPoint: Boolean = false,
-+    hasContextStartPoint: Boolean = false,
-+    onToggleContextStart: (() -> Unit)? = null,
  ) {
      val context = LocalContext.current
      val settings = LocalSettings.current
@@ -7442,7 +7437,7 @@ index 20f0c33..a8ccbf0 100644
      var isPendingDelete by remember { mutableStateOf(false) }
      var showTranslateDialog by remember { mutableStateOf(false) }
      var showRegenerateConfirm by remember { mutableStateOf(false) }
-@@ -89,124 +107,69 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -89,124 +103,69 @@ fun ColumnScope.ChatMessageActionButtons(
          }
      }
  
@@ -7617,7 +7612,7 @@ index 20f0c33..a8ccbf0 100644
          }
      }
  
-@@ -254,7 +217,13 @@ fun ChatMessageActionsSheet(
+@@ -254,7 +213,16 @@ fun ChatMessageActionsSheet(
      isFavorite: Boolean = false,
      onToggleFavorite: (() -> Unit)? = null,
      onWebViewPreview: () -> Unit,
@@ -7629,10 +7624,13 @@ index 20f0c33..a8ccbf0 100644
 +    onRegenerate: (() -> Unit)? = null,
 +    onSpeak: (() -> Unit)? = null,
 +    onTranslateClick: (() -> Unit)? = null,
++    // 上下文起点：这条是不是起点、点了是设还是取消
++    isContextStartPoint: Boolean = false,
++    onToggleContextStart: (() -> Unit)? = null,
  ) {
      ModalBottomSheet(
          onDismissRequest = onDismissRequest,
-@@ -263,83 +232,128 @@ fun ChatMessageActionsSheet(
+@@ -263,83 +231,128 @@ fun ChatMessageActionsSheet(
          Column(
              modifier = Modifier
                  .fillMaxWidth()
@@ -7796,7 +7794,7 @@ index 20f0c33..a8ccbf0 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Edit01,
-@@ -348,7 +362,7 @@ fun ChatMessageActionsSheet(
+@@ -348,7 +361,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.edit),
@@ -7805,7 +7803,7 @@ index 20f0c33..a8ccbf0 100644
                      )
                  }
              }
-@@ -360,13 +374,15 @@ fun ChatMessageActionsSheet(
+@@ -360,13 +373,15 @@ fun ChatMessageActionsSheet(
                      onShare()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7822,7 +7820,7 @@ index 20f0c33..a8ccbf0 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Share04,
-@@ -375,7 +391,7 @@ fun ChatMessageActionsSheet(
+@@ -375,7 +390,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.share),
@@ -7831,7 +7829,7 @@ index 20f0c33..a8ccbf0 100644
                      )
                  }
              }
-@@ -387,13 +403,15 @@ fun ChatMessageActionsSheet(
+@@ -387,13 +402,15 @@ fun ChatMessageActionsSheet(
                      onFork()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7848,7 +7846,7 @@ index 20f0c33..a8ccbf0 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.GitFork,
-@@ -402,7 +420,7 @@ fun ChatMessageActionsSheet(
+@@ -402,7 +419,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.create_fork),
@@ -7857,7 +7855,7 @@ index 20f0c33..a8ccbf0 100644
                      )
                  }
              }
-@@ -414,25 +432,60 @@ fun ChatMessageActionsSheet(
+@@ -414,25 +431,60 @@ fun ChatMessageActionsSheet(
                          onToggleFavorite()
                      },
                      shape = MaterialTheme.shapes.medium,
@@ -7921,7 +7919,7 @@ index 20f0c33..a8ccbf0 100644
                          )
                      }
                  }
-@@ -445,6 +498,7 @@ fun ChatMessageActionsSheet(
+@@ -445,6 +497,7 @@ fun ChatMessageActionsSheet(
                      onDelete()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7929,7 +7927,7 @@ index 20f0c33..a8ccbf0 100644
                  colors = CardDefaults.cardColors(
                      containerColor = MaterialTheme.colorScheme.errorContainer
                  )
-@@ -453,8 +507,9 @@ fun ChatMessageActionsSheet(
+@@ -453,8 +506,9 @@ fun ChatMessageActionsSheet(
                      verticalAlignment = Alignment.CenterVertically,
                      horizontalArrangement = Arrangement.spacedBy(16.dp),
                      modifier = Modifier
@@ -7940,7 +7938,7 @@ index 20f0c33..a8ccbf0 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Delete01,
-@@ -463,7 +518,7 @@ fun ChatMessageActionsSheet(
+@@ -463,7 +517,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.delete),
