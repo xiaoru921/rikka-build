@@ -3871,7 +3871,7 @@ index 0000000..eda38db
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..1e35aae 100644
+index 22abacc..261b189 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -72,6 +72,7 @@ import me.rerere.rikkahub.data.model.AssistantAffectScope
@@ -3914,18 +3914,31 @@ index 22abacc..1e35aae 100644
                          )
                      )
                  }
-@@ -652,7 +658,9 @@ class ChatService(
+@@ -652,11 +658,19 @@ class ChatService(
                  settings = settings,
                  model = model,
                  processingStatus = session.processingStatus,
 -                messages = conversation.currentMessages.let {
+-                    if (messageRange != null) {
+-                        it.subList(messageRange.start, messageRange.endInclusive + 1)
 +                // 用 contextMessages：压缩之后只从「上下文起点」往后发，
 +                // 起点之前的聊天记录还留在屏幕上，只是不进上下文。
-+                messages = conversation.contextMessages.let {
-                     if (messageRange != null) {
-                         it.subList(messageRange.start, messageRange.endInclusive + 1)
++                messages = conversation.contextMessages.let { ctx ->
++                    if (messageRange == null) {
++                        ctx
                      } else {
-@@ -933,8 +941,17 @@ class ChatService(
+-                        it
++                        // messageRange 里的数字是按「整个对话」数的（0..<nodeIndex），
++                        // 而 ctx 是压缩之后的那一截（从上下文起点开始），两边差了一个起点偏移。
++                        // 不减这个偏移，subList 就会越界——就是你看到的 toIndex = 137。
++                        val offset = (conversation.messageNodes.size - ctx.size).coerceAtLeast(0)
++                        val from = (messageRange.start - offset).coerceIn(0, ctx.size)
++                        val to = (messageRange.endInclusive + 1 - offset).coerceIn(from, ctx.size)
++                        ctx.subList(from, to)
+                     }
+                 },
+                 assistant = assistant,
+@@ -933,8 +947,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -3944,7 +3957,7 @@ index 22abacc..1e35aae 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +978,7 @@ class ChatService(
+@@ -961,7 +984,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -3953,7 +3966,7 @@ index 22abacc..1e35aae 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1003,38 @@ class ChatService(
+@@ -986,15 +1009,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -3997,7 +4010,7 @@ index 22abacc..1e35aae 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1236,7 @@ class ChatService(
+@@ -1196,7 +1242,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -4006,7 +4019,7 @@ index 22abacc..1e35aae 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1247,11 @@ class ChatService(
+@@ -1207,7 +1253,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
