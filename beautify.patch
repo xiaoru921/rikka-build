@@ -15750,10 +15750,10 @@ index bad86ed..4cc852c 100644
                          leadingContent = { Icon(HugeIcons.Package, null) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt
 new file mode 100644
-index 0000000..6d2c1e4
+index 0000000..2929156
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,194 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -15765,6 +15765,8 @@ index 0000000..6d2c1e4
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.lazy.LazyColumn
 +import androidx.compose.material3.LargeFlexibleTopAppBar
++import androidx.compose.material3.ListItem
++import androidx.compose.material3.ListItemDefaults
 +import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.Scaffold
 +import androidx.compose.material3.Slider
@@ -15776,6 +15778,7 @@ index 0000000..6d2c1e4
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
 +import androidx.compose.runtime.setValue
++import androidx.compose.ui.draw.clip
 +import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -15847,11 +15850,9 @@ index 0000000..6d2c1e4
 +            verticalArrangement = Arrangement.spacedBy(16.dp)
 +        ) {
 +            item {
-+                CardGroup(
-+                    modifier = Modifier.padding(horizontal = 8.dp),
-+                ) {
++                Column(modifier = Modifier.padding(horizontal = 8.dp)) {
 +                    alphaFields.forEach { field ->
-+                        item(
++                        ListItem(
 +                            headlineContent = { Text(field.title) },
 +                            supportingContent = {
 +                                Column {
@@ -15878,6 +15879,10 @@ index 0000000..6d2c1e4
 +                                    }
 +                                }
 +                            },
++                            colors = ListItemDefaults.colors(
++                                containerColor = MaterialTheme.colorScheme.surfaceContainer
++                            ),
++                            modifier = Modifier.clip(MaterialTheme.shapes.large),
 +                        )
 +                    }
 +                }
