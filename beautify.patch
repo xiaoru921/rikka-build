@@ -6601,7 +6601,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..2c5f379 100644
+index a18dd69..588f9ba 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,16 @@ import androidx.compose.animation.fadeIn
@@ -6658,7 +6658,7 @@ index a18dd69..2c5f379 100644
  import androidx.compose.ui.text.buildAnnotatedString
  import androidx.compose.ui.text.style.TextOverflow
  import androidx.compose.ui.text.withLink
-+import androidx.compose.ui.unit.isSp
++import androidx.compose.ui.unit.TextUnit
 +import androidx.compose.ui.unit.sp
  import androidx.compose.ui.unit.dp
 +import androidx.compose.ui.unit.em
@@ -7181,7 +7181,7 @@ index a18dd69..2c5f379 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -319,14 +668,50 @@ private fun MessagePartsBlock(
+@@ -319,14 +668,54 @@ private fun MessagePartsBlock(
              is MessagePartBlock.ThinkingBlock -> {
                  if (block.steps.isNotEmpty()) {
                      val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
@@ -7224,8 +7224,12 @@ index a18dd69..2c5f379 100644
 +                            LocalTextStyle provides run {
 +                                val base = LocalTextStyle.current
 +                                val cur = base.fontSize
-+                                if (reasonFontSize != 0 && cur.isSp) {
-+                                    base.copy(fontSize = (cur.value + reasonFontSize).coerceAtLeast(6f).sp)
++                                if (reasonFontSize != 0 && cur != TextUnit.Unspecified) {
++                                    base.copy(
++                                        fontSize = (cur.value + reasonFontSize).coerceIn(6f, 40f).sp
++                                    )
++                                } else if (reasonFontSize != 0) {
++                                    base.copy(fontSize = (14 + reasonFontSize).coerceIn(6f, 40f).sp)
 +                                } else {
 +                                    base
 +                                }
@@ -7234,7 +7238,7 @@ index a18dd69..2c5f379 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
-@@ -356,6 +741,8 @@ private fun MessagePartsBlock(
+@@ -356,6 +745,8 @@ private fun MessagePartsBlock(
                                  }
                              }
                          }
@@ -7243,7 +7247,7 @@ index a18dd69..2c5f379 100644
                      }
                  }
              }
-@@ -365,52 +752,141 @@ private fun MessagePartsBlock(
+@@ -365,52 +756,141 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7417,7 +7421,7 @@ index a18dd69..2c5f379 100644
                                  }
                              }
                          }
-@@ -420,10 +896,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +900,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
