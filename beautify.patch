@@ -3107,10 +3107,10 @@ index d2f2753..4a1eeae 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..741ecce
+index 0000000..cd45989
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,296 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -3124,10 +3124,8 @@ index 0000000..741ecce
 +import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.launch
-+import kotlinx.datetime.Clock
 +import kotlinx.datetime.TimeZone
 +import kotlinx.datetime.toInstant
-+import kotlinx.datetime.toLocalDateTime
 +import kotlinx.serialization.Serializable
 +import me.rerere.ai.core.MessageRole
 +import me.rerere.ai.provider.ProviderManager
@@ -3328,7 +3326,6 @@ index 0000000..741ecce
 +            parts = listOf(UIMessagePart.Text(text)),
 +            // 填上模型：聊天页靠这个反查 model，没有它就不画头像和名字
 +            modelId = model.id,
-+            finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
 +        ).toMessageNode()
 +        val updated = target.copy(messageNodes = target.messageNodes + newNode)
 +        runCatching {
