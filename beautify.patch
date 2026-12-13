@@ -20539,7 +20539,7 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..91dd10e
+index 0000000..4ef3411
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 @@ -0,0 +1,145 @@
@@ -20552,6 +20552,7 @@ index 0000000..91dd10e
 +import androidx.compose.foundation.layout.fillMaxWidth
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.material3.LargeFlexibleTopAppBar
 +import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.Scaffold
 +import androidx.compose.material3.Slider
@@ -20570,7 +20571,6 @@ index 0000000..91dd10e
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import me.rerere.rikkahub.ui.components.nav.BackButton
 +import me.rerere.rikkahub.ui.components.ui.CardGroup
-+import me.rerere.rikkahub.ui.components.ui.LargeFlexibleTopAppBar
 +import me.rerere.rikkahub.ui.theme.CustomColors
 +import org.koin.androidx.compose.koinViewModel
 +import kotlin.math.roundToInt
