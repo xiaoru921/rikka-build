@@ -3108,10 +3108,10 @@ index d2f2753..4a1eeae 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..1b48e3c
+index 0000000..87e3e4c
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,237 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -3125,6 +3125,8 @@ index 0000000..1b48e3c
 +import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.launch
++import kotlinx.datetime.TimeZone
++import kotlinx.datetime.toInstant
 +import kotlinx.serialization.Serializable
 +import me.rerere.ai.core.MessageRole
 +import me.rerere.ai.provider.ProviderManager
@@ -3259,7 +3261,7 @@ index 0000000..1b48e3c
 +        // 3) 距上次说话多久
 +        val lastAt = target.messageNodes.lastOrNull()?.currentMessage?.createdAt
 +        val gapMinutes = lastAt?.let {
-+            val ms = it.toInstant(kotlinx.datetime.TimeZone.currentSystemDefault()).toEpochMilliseconds()
++            val ms = it.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
 +            ((System.currentTimeMillis() - ms) / 60_000L).toInt().coerceAtLeast(0)
 +        } ?: 9999
 +
