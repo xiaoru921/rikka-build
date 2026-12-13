@@ -6579,7 +6579,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..abb1597 100644
+index a18dd69..80402eb 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,15 @@ import androidx.compose.animation.fadeIn
@@ -7247,7 +7247,7 @@ index a18dd69..abb1597 100644
 +                                    // 分段显示：按空行切开，每段一个气泡
 +                                    val segments = remember(part.text) {
 +                                        if (settings.displaySetting.splitAssistantBubbles) {
-+                                            part.text.split(Regex("\n\s*\n"))
++                                            part.text.split(Regex("""\n\s*\n"""))
 +                                                .map { it.trim() }
 +                                                .filter { it.isNotEmpty() }
 +                                        } else {
@@ -15750,10 +15750,10 @@ index bad86ed..4cc852c 100644
                          leadingContent = { Icon(HugeIcons.Package, null) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt
 new file mode 100644
-index 0000000..b40bb82
+index 0000000..6d2c1e4
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,189 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -15904,7 +15904,7 @@ index 0000000..b40bb82
 +                    Text(String.format("%.2f×", displaySetting.reasoningCardScale))
 +                }
 +            }
-+        },
++        }
 +        // 思维链里的字号
 +        item {
 +            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -15930,7 +15930,6 @@ index 0000000..b40bb82
 +                    )
 +                }
 +            }
-+        },
 +        }
 +    }
 +}
