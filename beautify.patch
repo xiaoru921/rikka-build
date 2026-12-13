@@ -17624,10 +17624,10 @@ index 0000000..0c415de
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
 new file mode 100644
-index 0000000..f13c2d3
+index 0000000..64d616b
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
-@@ -0,0 +1,594 @@
+@@ -0,0 +1,596 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import android.content.Context
@@ -17716,6 +17716,9 @@ index 0000000..f13c2d3
 +
 +    // 全屏编辑页背景色的取色盘开关（只在「不跟随聊天背景」时才有入口）
 +    var showFullScreenEditorBgColorPicker by remember { mutableStateOf(false) }
++
++    // 气泡预览里当前在调谁的样式：0 = 用户，1 = 助手
++    var bubbleRole by remember { mutableIntStateOf(1) }
 +
 +    // 一次只拉一个系统相册，用 pendingSlot 记住这次是给哪一项选的
 +    var pendingSlot by remember { mutableStateOf<ImageSlot?>(null) }
@@ -18020,7 +18023,6 @@ index 0000000..f13c2d3
 +            }
 +
 +            // 气泡预览 + 用户/助手切换
-+            var bubbleRole by remember { mutableIntStateOf(1) }
 +            item {
 +                BubblePreviewCard(
 +                    settings = settings,
