@@ -3108,7 +3108,7 @@ index d2f2753..4a1eeae 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..3fed0ea
+index 0000000..1b48e3c
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 @@ -0,0 +1,235 @@
@@ -3259,7 +3259,7 @@ index 0000000..3fed0ea
 +        // 3) 距上次说话多久
 +        val lastAt = target.messageNodes.lastOrNull()?.currentMessage?.createdAt
 +        val gapMinutes = lastAt?.let {
-+            val ms = it.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
++            val ms = it.toInstant(kotlinx.datetime.TimeZone.currentSystemDefault()).toEpochMilliseconds()
 +            ((System.currentTimeMillis() - ms) / 60_000L).toInt().coerceAtLeast(0)
 +        } ?: 9999
 +
