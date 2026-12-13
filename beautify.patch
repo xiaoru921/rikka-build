@@ -6601,7 +6601,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..b551194 100644
+index a18dd69..d47f606 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,17 @@ import androidx.compose.animation.fadeIn
@@ -7199,7 +7199,7 @@ index a18dd69..b551194 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -319,14 +686,54 @@ private fun MessagePartsBlock(
+@@ -319,14 +686,66 @@ private fun MessagePartsBlock(
              is MessagePartBlock.ThinkingBlock -> {
                  if (block.steps.isNotEmpty()) {
                      val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
@@ -7219,11 +7219,23 @@ index a18dd69..b551194 100644
 +                        else settings.displaySetting.bubbleCornerRadius
 +                    )
 +                    val reasonBorder = bubbleBorderStroke(settings.displaySetting, isUser = false)
++                    // 模糊层也要挂上：气泡挂的那套 haze 得复制一份给思维链，
++                    // 不然磨砂只糊气泡、思维链还是块实心卡片。
++                    val reasonMaterial = bubbleMaterialModifier(
++                        display = settings.displaySetting,
++                        hazeState = chatHazeState,
++                        shape = reasonShape,
++                        tint = reasoningContainer(settings.displaySetting),
++                    )
                      ChainOfThought(
 -                        modifier = Modifier.animateContentSize(),
-+                        modifier = Modifier.animateContentSize().then(
-+                            if (reasonBorder != null) Modifier.border(reasonBorder, reasonShape) else Modifier
-+                        ),
++                        modifier = Modifier
++                            .animateContentSize()
++                            .clip(reasonShape)
++                            .then(reasonMaterial)
++                            .then(
++                                if (reasonBorder != null) Modifier.border(reasonBorder, reasonShape) else Modifier
++                            ),
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7256,7 +7268,7 @@ index a18dd69..b551194 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
-@@ -356,6 +763,8 @@ private fun MessagePartsBlock(
+@@ -356,6 +775,8 @@ private fun MessagePartsBlock(
                                  }
                              }
                          }
@@ -7265,7 +7277,7 @@ index a18dd69..b551194 100644
                      }
                  }
              }
-@@ -365,52 +774,158 @@ private fun MessagePartsBlock(
+@@ -365,52 +786,158 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7315,7 +7327,7 @@ index a18dd69..b551194 100644
 +                                            (settings.displaySetting.userBubbleTextColor
 +                                                ?: settings.displaySetting.bubbleTextColor)?.let { Color(it) }
 +                                                ?: bubbleContentColor(settings.displaySetting, userBubbleColor)
-                                         )
++                                        )
 +                                    ) {
 +                                    // 气泡背景图垫在最底层，圆角交给外层 Box 的 clip
 +                                    Box {
@@ -7323,7 +7335,7 @@ index a18dd69..b551194 100644
 +                                            image = rememberBubbleImage(settings.displaySetting.userBubbleImage),
 +                                            maskColor = userBubbleColor.copy(alpha = 0.55f),
 +                                            tint = settings.displaySetting.backgroundImageTint,
-+                                        )
+                                         )
 +                                        Column(modifier = Modifier.padding(8.dp)) {
 +                                            MarkdownBlockWithHtml(
 +                                                content = part.text,
@@ -7459,7 +7471,7 @@ index a18dd69..b551194 100644
                                  }
                              }
                          }
-@@ -420,10 +935,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +947,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
