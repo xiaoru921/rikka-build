@@ -1945,7 +1945,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..869a221 100644
+index 205e822..1dc9fdd 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -38,6 +38,7 @@ import me.rerere.rikkahub.data.datastore.migration.PreferenceStoreV1Migration
@@ -2147,7 +2147,7 @@ index 205e822..869a221 100644
  @Serializable
  enum class BackgroundEffectType {
      @SerialName("blur")
-@@ -604,17 +717,113 @@ enum class BackgroundEffectType {
+@@ -604,17 +717,114 @@ enum class BackgroundEffectType {
      GLASS,
  }
  
@@ -2253,15 +2253,17 @@ index 205e822..869a221 100644
      val bubbleOpacity: Float = 1.0f,
      val showModelIcon: Boolean = true,
      val showModelName: Boolean = true,
-     val showDateTimeInMessage: Boolean = false,
+-    val showDateTimeInMessage: Boolean = false,
++    // 二号：消息头上默认就显示时间（气泡时代的样子）
++    val showDateTimeInMessage: Boolean = true,
 +    // 消息时间：完整格式（yyyy年M月d日 HH:mm:ss）
 +    val messageTimeFullFormat: Boolean = false,
 +    // 消息时间：显示在昵称/头像那一行下面
-+    val messageTimeUnderName: Boolean = false,
++    val messageTimeUnderName: Boolean = true,
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -642,10 +851,241 @@ data class DisplaySetting(
+@@ -642,10 +852,241 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -6561,7 +6563,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..10c20e1 100644
+index a18dd69..2b3ab63 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,9 +10,11 @@ import androidx.compose.animation.slideOutVertically
@@ -6853,18 +6855,16 @@ index a18dd69..10c20e1 100644
              }
          }
  
-@@ -202,7 +311,9 @@ fun ChatMessage(
+@@ -202,7 +311,7 @@ fun ChatMessage(
                          showActionsSheet = true
                      },
                      onTranslate = onTranslate,
 -                    onClearTranslation = onClearTranslation
 +                    onClearTranslation = onClearTranslation,
-+                    // 书摘：二号先不接功能，按钮留着但灰掉
-+                    onExcerpt = null,
                  )
              }
          }
-@@ -247,7 +358,22 @@ fun ChatMessage(
+@@ -247,7 +356,22 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -6888,7 +6888,7 @@ index a18dd69..10c20e1 100644
          )
      }
  
-@@ -261,6 +387,156 @@ fun ChatMessage(
+@@ -261,6 +385,156 @@ fun ChatMessage(
      }
  }
  
@@ -7045,7 +7045,7 @@ index a18dd69..10c20e1 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +549,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +547,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -7056,7 +7056,7 @@ index a18dd69..10c20e1 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +560,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +558,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7092,7 +7092,7 @@ index a18dd69..10c20e1 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -324,7 +632,11 @@ private fun MessagePartsBlock(
+@@ -324,7 +630,11 @@ private fun MessagePartsBlock(
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7105,7 +7105,7 @@ index a18dd69..10c20e1 100644
                          ),
                      ) { step ->
                          when (step) {
-@@ -365,52 +677,111 @@ private fun MessagePartsBlock(
+@@ -365,52 +675,111 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7249,7 +7249,7 @@ index a18dd69..10c20e1 100644
                                  }
                              }
                          }
-@@ -420,10 +791,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +789,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -7271,7 +7271,7 @@ index a18dd69..10c20e1 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..ef42027 100644
+index 20f0c33..08f74ff 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 @@ -8,13 +8,18 @@ import androidx.compose.foundation.layout.Column
@@ -7328,12 +7328,7 @@ index 20f0c33..ef42027 100644
  import me.rerere.rikkahub.utils.toMessageTimeString
  import java.util.Locale
  
-@@ -75,9 +86,12 @@ fun ColumnScope.ChatMessageActionButtons(
-     onOpenActionSheet: () -> Unit,
-     onTranslate: ((UIMessage, Locale) -> Unit)? = null,
-     onClearTranslation: (UIMessage) -> Unit = {},
-+    // 做书摘
-+    onExcerpt: (() -> Unit)? = null,
+@@ -78,6 +89,7 @@ fun ColumnScope.ChatMessageActionButtons(
  ) {
      val context = LocalContext.current
      val settings = LocalSettings.current
@@ -7341,7 +7336,7 @@ index 20f0c33..ef42027 100644
      var isPendingDelete by remember { mutableStateOf(false) }
      var showTranslateDialog by remember { mutableStateOf(false) }
      var showRegenerateConfirm by remember { mutableStateOf(false) }
-@@ -89,125 +103,120 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -89,125 +101,107 @@ fun ColumnScope.ChatMessageActionButtons(
          }
      }
  
@@ -7406,26 +7401,12 @@ index 20f0c33..ef42027 100644
 -                .size(16.dp),
 -            tint = actionIconColor
 -        )
-+            },
-+            modifier = Modifier.size(32.dp),
-+        ) {
-+            Icon(
-+                imageVector = HugeIcons.Refresh03,
-+                contentDescription = stringResource(R.string.regenerate),
-+                modifier = Modifier.size(16.dp),
-+                tint = actionIconColor,
-+            )
-+        }
- 
+-
 -        if (message.role == MessageRole.ASSISTANT) {
 -            val tts = LocalTTSState.current
 -            val isSpeaking by tts.isSpeaking.collectAsState()
 -            val isAvailable by tts.isAvailable.collectAsState()
-+        // 下面三个只在 AI 消息上出现——你自己的消息不需要摘录、朗读、翻译
-+        if (message.role != MessageRole.USER) {
-+        // 做书摘
-+        IconButton(
-+            onClick = { onExcerpt?.invoke() },
++            },
 +            modifier = Modifier.size(32.dp),
 +        ) {
              Icon(
@@ -7456,10 +7437,10 @@ index 20f0c33..ef42027 100644
 -                    .padding(8.dp)
 -                    .size(16.dp),
 -                tint = if (isAvailable) actionIconColor else actionIconColor.copy(alpha = 0.38f)
-+                imageVector = HugeIcons.QuillWrite01,
-+                contentDescription = "做书摘",
++                imageVector = HugeIcons.Refresh03,
++                contentDescription = stringResource(R.string.regenerate),
 +                modifier = Modifier.size(16.dp),
-+                tint = if (onExcerpt != null) actionIconColor else actionIconColor.copy(alpha = 0.3f),
++                tint = actionIconColor,
              )
 +        }
  
@@ -7482,6 +7463,8 @@ index 20f0c33..ef42027 100644
 -                    tint = actionIconColor
 -                )
 -            }
++        // 朗读、翻译只在 AI 消息上出现——你自己的话不用念也不用翻
++        if (message.role != MessageRole.USER) {
 +        // 朗读
 +        val tts = LocalTTSState.current
 +        val speaking by tts.isSpeaking.collectAsState()
@@ -7566,7 +7549,7 @@ index 20f0c33..ef42027 100644
      }
  
      // Translation dialog
-@@ -254,7 +263,15 @@ fun ChatMessageActionsSheet(
+@@ -254,7 +248,15 @@ fun ChatMessageActionsSheet(
      isFavorite: Boolean = false,
      onToggleFavorite: (() -> Unit)? = null,
      onWebViewPreview: () -> Unit,
@@ -7583,7 +7566,7 @@ index 20f0c33..ef42027 100644
  ) {
      ModalBottomSheet(
          onDismissRequest = onDismissRequest,
-@@ -263,83 +280,128 @@ fun ChatMessageActionsSheet(
+@@ -263,83 +265,128 @@ fun ChatMessageActionsSheet(
          Column(
              modifier = Modifier
                  .fillMaxWidth()
@@ -7747,7 +7730,7 @@ index 20f0c33..ef42027 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Edit01,
-@@ -348,7 +410,7 @@ fun ChatMessageActionsSheet(
+@@ -348,7 +395,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.edit),
@@ -7756,7 +7739,7 @@ index 20f0c33..ef42027 100644
                      )
                  }
              }
-@@ -360,13 +422,15 @@ fun ChatMessageActionsSheet(
+@@ -360,13 +407,15 @@ fun ChatMessageActionsSheet(
                      onShare()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7773,7 +7756,7 @@ index 20f0c33..ef42027 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Share04,
-@@ -375,7 +439,7 @@ fun ChatMessageActionsSheet(
+@@ -375,7 +424,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.share),
@@ -7782,7 +7765,7 @@ index 20f0c33..ef42027 100644
                      )
                  }
              }
-@@ -387,13 +451,15 @@ fun ChatMessageActionsSheet(
+@@ -387,13 +436,15 @@ fun ChatMessageActionsSheet(
                      onFork()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7799,7 +7782,7 @@ index 20f0c33..ef42027 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.GitFork,
-@@ -402,7 +468,7 @@ fun ChatMessageActionsSheet(
+@@ -402,7 +453,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.create_fork),
@@ -7808,7 +7791,7 @@ index 20f0c33..ef42027 100644
                      )
                  }
              }
-@@ -414,25 +480,60 @@ fun ChatMessageActionsSheet(
+@@ -414,25 +465,60 @@ fun ChatMessageActionsSheet(
                          onToggleFavorite()
                      },
                      shape = MaterialTheme.shapes.medium,
@@ -7872,7 +7855,7 @@ index 20f0c33..ef42027 100644
                          )
                      }
                  }
-@@ -445,6 +546,7 @@ fun ChatMessageActionsSheet(
+@@ -445,6 +531,7 @@ fun ChatMessageActionsSheet(
                      onDelete()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7880,7 +7863,7 @@ index 20f0c33..ef42027 100644
                  colors = CardDefaults.cardColors(
                      containerColor = MaterialTheme.colorScheme.errorContainer
                  )
-@@ -453,8 +555,9 @@ fun ChatMessageActionsSheet(
+@@ -453,8 +540,9 @@ fun ChatMessageActionsSheet(
                      verticalAlignment = Alignment.CenterVertically,
                      horizontalArrangement = Arrangement.spacedBy(16.dp),
                      modifier = Modifier
@@ -7891,7 +7874,7 @@ index 20f0c33..ef42027 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Delete01,
-@@ -463,7 +566,7 @@ fun ChatMessageActionsSheet(
+@@ -463,7 +551,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.delete),
@@ -7901,7 +7884,7 @@ index 20f0c33..ef42027 100644
                  }
              }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
-index b66320e..46ffc94 100644
+index b66320e..5985445 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
 @@ -1,13 +1,17 @@
@@ -7940,17 +7923,16 @@ index b66320e..46ffc94 100644
  
  @Composable
  fun ChatMessageUserAvatar(
-@@ -31,22 +46,33 @@ fun ChatMessageUserAvatar(
+@@ -31,19 +46,28 @@ fun ChatMessageUserAvatar(
  ) {
      val settings = LocalSettings.current
      if (message.role == MessageRole.USER && !message.parts.isEmptyUIMessage() && settings.displaySetting.showUserAvatar) {
 +        val avatarSizeValue = settings.displaySetting.avatarSize.toChatAvatarSizeDp()
-+        // 命令框样式：头像在最左，名字和时间跟在右边——跟 AI 那边一样。
-+        // 原来是"名字在左、头像在右、整行靠右"（气泡时代的排法）。
++        // 气泡时代的样子：整行靠右，名字和时间在左，头像在最右。
          Row(
              modifier = modifier,
 -            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-+            horizontalArrangement = Arrangement.spacedBy(ChatAvatarGapDp.dp, Alignment.Start),
++            horizontalArrangement = Arrangement.spacedBy(ChatAvatarGapDp.dp, Alignment.End),
              verticalAlignment = Alignment.CenterVertically,
          ) {
 -            Text(
@@ -7958,13 +7940,6 @@ index b66320e..46ffc94 100644
 -                style = MaterialTheme.typography.labelLargeEmphasized,
 -                maxLines = 1,
 -            )
-             UIAvatar(
-                 name = nickname,
--                modifier = Modifier.size(28.dp),
-+                modifier = Modifier.size(avatarSizeValue.dp),
-                 value = avatar,
-                 loading = false,
-             )
 +            Row(
 +                verticalAlignment = Alignment.CenterVertically,
 +                horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -7974,14 +7949,17 @@ index b66320e..46ffc94 100644
 +                    style = MaterialTheme.typography.labelLargeEmphasized,
 +                    maxLines = 1,
 +                    overflow = TextOverflow.Ellipsis,
-+                    modifier = Modifier.weight(1f, fill = false),
 +                )
 +                ChatMessageHeaderTime(message = message)
 +            }
-         }
-     }
- }
-@@ -63,8 +89,10 @@ fun ChatMessageAssistantAvatar(
+             UIAvatar(
+                 name = nickname,
+-                modifier = Modifier.size(28.dp),
++                modifier = Modifier.size(avatarSizeValue.dp),
+                 value = avatar,
+                 loading = false,
+             )
+@@ -63,8 +87,10 @@ fun ChatMessageAssistantAvatar(
      val showIcon = settings.displaySetting.showModelIcon
      val useAssistantAvatar = assistant?.useAssistantAvatar == true
      if (message.role == MessageRole.ASSISTANT && (model != null || useAssistantAvatar)) {
@@ -7993,7 +7971,7 @@ index b66320e..46ffc94 100644
              verticalAlignment = Alignment.CenterVertically,
              modifier = modifier
          ) {
-@@ -72,47 +100,84 @@ fun ChatMessageAssistantAvatar(
+@@ -72,47 +98,84 @@ fun ChatMessageAssistantAvatar(
                  if (showIcon) {
                      UIAvatar(
                          name = assistant.name,
