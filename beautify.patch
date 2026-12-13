@@ -14858,10 +14858,10 @@ index 9606588..f6e1a16 100644
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/BubbleStyleSection.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/BubbleStyleSection.kt
 new file mode 100644
-index 0000000..40437a5
+index 0000000..7b8f2ed
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/BubbleStyleSection.kt
-@@ -0,0 +1,411 @@
+@@ -0,0 +1,419 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
@@ -14905,84 +14905,92 @@ index 0000000..40437a5
 +/**
 + * 气泡样式：上面一块真实预览（背景跟聊天页一致），下面「用户 / 助手」两套分开调。
 + */
++
++/**
++ * 气泡预览：背景跟聊天页一致，上面画你的气泡和 AI 的气泡。
++ * 单独放，因为里面要画 Composable，不能塞在 CardGroupScope.item 里。
++ */
++@Composable
++fun BubblePreviewCard(
++    settings: Settings,
++    display: DisplaySetting,
++    role: Int,
++    onRoleChange: (Int) -> Unit,
++) {
++    val isUser = role == 0
++    Column(modifier = Modifier.padding(12.dp)) {
++        Card(
++            modifier = Modifier
++                .fillMaxWidth()
++                .height(200.dp),
++            shape = RoundedCornerShape(16.dp),
++            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
++        ) {
++            Box {
++                AssistantBackground(
++                    setting = settings,
++                    modifier = Modifier.fillMaxWidth().height(200.dp),
++                )
++                Column(
++                    modifier = Modifier.fillMaxWidth().padding(12.dp),
++                    verticalArrangement = Arrangement.spacedBy(8.dp),
++                ) {
++                    Row(
++                        modifier = Modifier.fillMaxWidth(),
++                        horizontalArrangement = Arrangement.End,
++                    ) {
++                        PreviewBubble(
++                            text = "这是一条用户消息",
++                            bg = display.userBubbleBgColor ?: display.bubbleBackgroundColor,
++                            bgAlpha = if (display.userBubbleBgAlpha >= 0f) display.userBubbleBgAlpha else display.bubbleOpacity,
++                            border = display.userBubbleBorderColor ?: display.bubbleBorderColor,
++                            borderAlpha = if (display.userBubbleBorderAlpha >= 0f) display.userBubbleBorderAlpha else display.bubbleBorderAlpha,
++                            borderWidth = if (display.userBubbleBorderWidth >= 0f) display.userBubbleBorderWidth else display.bubbleBorderWidth,
++                            textColor = display.userBubbleTextColor ?: display.bubbleTextColor,
++                            radius = if (display.userBubbleCornerRadius >= 0) display.userBubbleCornerRadius else display.bubbleCornerRadius,
++                            isUser = true,
++                        )
++                    }
++                    PreviewBubble(
++                        text = "这是一条助手回复。",
++                        bg = display.assistantBubbleBgColor ?: display.bubbleBackgroundColor,
++                        bgAlpha = if (display.assistantBubbleBgAlpha >= 0f) display.assistantBubbleBgAlpha else display.bubbleOpacity,
++                        border = display.assistantBubbleBorderColor ?: display.bubbleBorderColor,
++                        borderAlpha = if (display.assistantBubbleBorderAlpha >= 0f) display.assistantBubbleBorderAlpha else display.bubbleBorderAlpha,
++                        borderWidth = if (display.assistantBubbleBorderWidth >= 0f) display.assistantBubbleBorderWidth else display.bubbleBorderWidth,
++                        textColor = display.assistantBubbleTextColor ?: display.bubbleTextColor,
++                        radius = if (display.assistantBubbleCornerRadius >= 0) display.assistantBubbleCornerRadius else display.bubbleCornerRadius,
++                        isUser = false,
++                    )
++                }
++            }
++        }
++
++        SingleChoiceSegmentedButtonRow(
++            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
++        ) {
++            SegmentedButton(
++                selected = role == 0,
++                onClick = { onRoleChange(0) },
++                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
++            ) { Text(if (isUser) "用户 ✓" else "用户") }
++            SegmentedButton(
++                selected = role == 1,
++                onClick = { onRoleChange(1) },
++                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
++            ) { Text(if (!isUser) "助手 ✓" else "助手") }
++        }
++    }
++}
++
 +@Composable
 +fun CardGroupScope.bubbleStyleItems(
 +    settings: Settings,
 +    display: DisplaySetting,
++    role: Int,
 +    onUpdate: (DisplaySetting) -> Unit,
 +) {
-+    var role by remember { mutableIntStateOf(1) } // 0 = 用户，1 = 助手
 +    val isUser = role == 0
-+
-+    // ---------- 预览 ----------
-+    item {
-+        Column(modifier = Modifier.padding(12.dp)) {
-+            Card(
-+                modifier = Modifier
-+                    .fillMaxWidth()
-+                    .height(200.dp),
-+                shape = RoundedCornerShape(16.dp),
-+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-+            ) {
-+                Box {
-+                    AssistantBackground(
-+                        setting = settings,
-+                        modifier = Modifier.fillMaxWidth().height(200.dp),
-+                    )
-+                    Column(
-+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-+                        verticalArrangement = Arrangement.spacedBy(8.dp),
-+                    ) {
-+                        // 用户气泡
-+                        Row(
-+                            modifier = Modifier.fillMaxWidth(),
-+                            horizontalArrangement = Arrangement.End,
-+                        ) {
-+                            PreviewBubble(
-+                                text = "这是一条用户消息",
-+                                bg = display.userBubbleBgColor ?: display.bubbleBackgroundColor,
-+                                bgAlpha = if (display.userBubbleBgAlpha >= 0f) display.userBubbleBgAlpha else display.bubbleOpacity,
-+                                border = display.userBubbleBorderColor ?: display.bubbleBorderColor,
-+                                borderAlpha = if (display.userBubbleBorderAlpha >= 0f) display.userBubbleBorderAlpha else display.bubbleBorderAlpha,
-+                                borderWidth = if (display.userBubbleBorderWidth >= 0f) display.userBubbleBorderWidth else display.bubbleBorderWidth,
-+                                textColor = display.userBubbleTextColor ?: display.bubbleTextColor,
-+                                radius = if (display.userBubbleCornerRadius >= 0) display.userBubbleCornerRadius else display.bubbleCornerRadius,
-+                                isUser = true,
-+                            )
-+                        }
-+                        // 助手气泡
-+                        PreviewBubble(
-+                            text = "这是一条助手回复。",
-+                            bg = display.assistantBubbleBgColor ?: display.bubbleBackgroundColor,
-+                            bgAlpha = if (display.assistantBubbleBgAlpha >= 0f) display.assistantBubbleBgAlpha else display.bubbleOpacity,
-+                            border = display.assistantBubbleBorderColor ?: display.bubbleBorderColor,
-+                            borderAlpha = if (display.assistantBubbleBorderAlpha >= 0f) display.assistantBubbleBorderAlpha else display.bubbleBorderAlpha,
-+                            borderWidth = if (display.assistantBubbleBorderWidth >= 0f) display.assistantBubbleBorderWidth else display.bubbleBorderWidth,
-+                            textColor = display.assistantBubbleTextColor ?: display.bubbleTextColor,
-+                            radius = if (display.assistantBubbleCornerRadius >= 0) display.assistantBubbleCornerRadius else display.bubbleCornerRadius,
-+                            isUser = false,
-+                        )
-+                    }
-+                }
-+            }
-+
-+            // 用户 / 助手 切换
-+            SingleChoiceSegmentedButtonRow(
-+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-+            ) {
-+                SegmentedButton(
-+                    selected = role == 0,
-+                    onClick = { role = 0 },
-+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-+                ) { Text("用户") }
-+                SegmentedButton(
-+                    selected = role == 1,
-+                    onClick = { role = 1 },
-+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-+                ) { Text("助手") }
-+            }
-+        }
-+    }
 +
 +    // ---------- 背景色 ----------
 +    item(
@@ -17617,10 +17625,10 @@ index 0000000..0c415de
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
 new file mode 100644
-index 0000000..8e160de
+index 0000000..e9c5c23
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
-@@ -0,0 +1,581 @@
+@@ -0,0 +1,602 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import android.content.Context
@@ -17654,6 +17662,7 @@ index 0000000..8e160de
 +import androidx.compose.material3.TopAppBarDefaults
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
 +import androidx.compose.runtime.rememberCoroutineScope
@@ -18011,6 +18020,25 @@ index 0000000..8e160de
 +                }
 +            }
 +
++            // 气泡预览 + 用户/助手切换
++            var bubbleRole by remember { mutableIntStateOf(1) }
++            item {
++                CardGroup(
++                    modifier = Modifier.padding(horizontal = 8.dp),
++                ) {
++                    item(
++                        headlineContent = {
++                            BubblePreviewCard(
++                                settings = settings,
++                                display = displaySetting,
++                                role = bubbleRole,
++                                onRoleChange = { bubbleRole = it },
++                            )
++                        },
++                    )
++                }
++            }
++
 +            item {
 +                CardGroup(
 +                    modifier = Modifier.padding(horizontal = 8.dp),
@@ -18019,6 +18047,7 @@ index 0000000..8e160de
 +                    bubbleStyleItems(
 +                        settings = settings,
 +                        display = displaySetting,
++                        role = bubbleRole,
 +                        onUpdate = { updateDisplaySetting(it) },
 +                    )
 +                }
