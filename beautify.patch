@@ -3107,10 +3107,10 @@ index d2f2753..4a1eeae 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..cd45989
+index 0000000..dd50092
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,314 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -3162,6 +3162,8 @@ index 0000000..cd45989
 +    val customPrompt: String = "",
 +    /** 带多少条历史给模型参考（0 = 不带） */
 +    val historyCount: Int = 6,
++    /** 连续跳过多少次后强制发一条（0 = 不强制） */
++    val forceAfterPasses: Int = 3,
 +) {
 +    fun normalized(): ProactiveMessageSetting {
 +        val lo = minIntervalMinutes.coerceIn(1, 24 * 60)
@@ -3292,7 +3294,12 @@ index 0000000..cd45989
 +                }
 +            }
 +
-+        val systemPrompt = cfg.customPrompt.takeIf { it.isNotBlank() } ?: DECISION_PROMPT
++        var systemPrompt = cfg.customPrompt.takeIf { it.isNotBlank() } ?: DECISION_PROMPT
++        // 连跳太多次了：这一轮不许再 PASS
++        if (mustSendThisTime(cfg)) {
++            systemPrompt += "\n\n【本轮强制】你已经连续跳过 " + readStamp(PASS_STREAK) +
++                " 次了。这一轮必须发一条真实的消息，不要回 [PASS]。"
++        }
 +
 +        val result = runCatching {
 +            provider.generateText(
@@ -3316,7 +3323,9 @@ index 0000000..cd45989
 +
 +        // 5) 它不想说
 +        if (text.isBlank() || text.contains(ProactiveMessageSetting.MARK_PASS)) {
-+            _lastResult.value = "AI 选择不发"
++            val streak = readStamp(PASS_STREAK) + 1
++            saveStamp(PASS_STREAK, streak)
++            _lastResult.value = "AI 选择不发（已连跳 $streak 次）"
 +            return null
 +        }
 +
@@ -3338,6 +3347,7 @@ index 0000000..cd45989
 +
 +        _lastSentAt.value = System.currentTimeMillis()
 +        _lastResult.value = "已发送：$text"
++        saveStamp(PASS_STREAK, 0)
 +        saveStamp(SENT_AT, _lastSentAt.value)
 +        saveStamp(CHECKED_AT, _lastCheckAt.value)
 +
@@ -3370,6 +3380,13 @@ index 0000000..cd45989
 +    fun readStamp(key: String): Long =
 +        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(key, 0L)
 +
++    /** 这次是不是已经攒够「必须发」的次数了。 */
++    private fun mustSendThisTime(cfg: ProactiveMessageSetting): Boolean {
++        val limit = cfg.forceAfterPasses
++        if (limit <= 0) return false
++        return readStamp(PASS_STREAK) >= limit
++    }
++
 +    private fun buildPrompt(gapMinutes: Int): String {
 +        val now = java.time.LocalDateTime.now()
 +        val timeText = "%02d:%02d".format(now.hour, now.minute)
@@ -3393,6 +3410,7 @@ index 0000000..cd45989
 +        const val SENT_AT = "sent_at"
 +        const val CHECKED_AT = "checked_at"
 +        private const val NOTIFICATION_ID = 30001
++        const val PASS_STREAK = "pass_streak"
 +
 +        val DECISION_PROMPT = """
 +            你正在扮演用户的伴侣/朋友，现在有机会主动给她发一条消息。
@@ -20614,10 +20632,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..ff958b6
+index 0000000..632eae4
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,391 @@
+@@ -0,0 +1,426 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -20667,12 +20685,16 @@ index 0000000..ff958b6
 +    val runner: me.rerere.rikkahub.data.service.ProactiveMessageRunner = koinInject()
 +    val conversationRepository: me.rerere.rikkahub.data.repository.ConversationRepository = koinInject()
 +    val settings by vm.settings.collectAsStateWithLifecycle()
-+    var setting by remember(settings) { mutableStateOf(settings.proactiveMessageSetting) }
++    var setting by remember(settings.proactiveMessageSetting) {
++        mutableStateOf(settings.proactiveMessageSetting)
++    }
 +
 +    fun update(value: me.rerere.rikkahub.data.service.ProactiveMessageSetting) {
 +        val normalized = value.normalized()
 +        setting = normalized
-+        vm.updateSettings(settings.copy(proactiveMessageSetting = normalized))
++        // 必须拿「最新的那一份 settings」再改，不能用手上这个快照——
++        // 连点两下（先开开关、再选助手）时，第二下会拿旧快照把第一下盖掉。
++        vm.updateSettings(vm.settings.value.copy(proactiveMessageSetting = normalized))
 +    }
 +
 +    var pickingAssistant by remember { mutableStateOf(false) }
@@ -20958,6 +20980,37 @@ index 0000000..ff958b6
 +                                )
 +                                Text(
 +                                    "留空就用上面那段灰字。想改它的语气、规矩，直接写在这。",
++                                    style = MaterialTheme.typography.bodySmall,
++                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                )
++                            }
++                        },
++                    )
++                    item(
++                        headlineContent = { Text("连跳几次必须发") },
++                        supportingContent = {
++                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                                Row(
++                                    modifier = Modifier.fillMaxWidth(),
++                                    verticalAlignment = Alignment.CenterVertically,
++                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
++                                ) {
++                                    Slider(
++                                        value = setting.forceAfterPasses.coerceIn(0, 10).toFloat(),
++                                        onValueChange = {
++                                            update(setting.copy(forceAfterPasses = it.roundToInt()))
++                                        },
++                                        valueRange = 0f..10f,
++                                        steps = 9,
++                                        modifier = Modifier.weight(1f),
++                                    )
++                                    Text(
++                                        if (setting.forceAfterPasses <= 0) "不强制"
++                                        else "${setting.forceAfterPasses} 次"
++                                    )
++                                }
++                                Text(
++                                    "AI 一直跳的时候，攒够这个次数就强制它发一条。0 = 不强制。",
 +                                    style = MaterialTheme.typography.bodySmall,
 +                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
 +                                )
