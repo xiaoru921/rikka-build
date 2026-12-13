@@ -6601,7 +6601,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..2b16be2 100644
+index a18dd69..4bc325a 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,16 @@ import androidx.compose.animation.fadeIn
@@ -7247,7 +7247,7 @@ index a18dd69..2b16be2 100644
                      }
                  }
              }
-@@ -365,52 +756,141 @@ private fun MessagePartsBlock(
+@@ -365,52 +756,145 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7270,10 +7270,12 @@ index a18dd69..2b16be2 100644
 -                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = settings.displaySetting.bubbleOpacity),
 +                                    // 高度动画去掉：它和 HtmlBlock 里 WebView 量出来的高度互相追，
 +                                    // 卡片会一帧一帧地闪。文字流式增长本来就看不出需要动画。
++                                    // 底色在这里自己画：必须排在 haze 之后，否则 Surface 会把模糊层盖死。
 +                                    modifier = Modifier
-+                                        .then(userBubbleMaterial),
++                                        .then(userBubbleMaterial)
++                                        .background(userBubbleColor, userBubbleShape),
 +                                    shape = userBubbleShape,
-+                                    color = userBubbleColor,
++                                    color = Color.Transparent,
 +                                    border = bubbleBorderStroke(settings.displaySetting, isUser = true),
 +                                    contentColor = (settings.displaySetting.userBubbleTextColor
 +                                        ?: settings.displaySetting.bubbleTextColor)?.let { Color(it) }
@@ -7344,10 +7346,12 @@ index a18dd69..2b16be2 100644
 -                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity),
 +                                        // 同上：这一层原本也挂了 animateContentSize，
 +                                        // 是聊天页卡片闪烁的主因之一。
++                                        // 底色排在 haze 之后自己画，不然模糊层被 Surface 盖住。
 +                                        modifier = Modifier
-+                                            .then(assistantBubbleMaterial),
++                                            .then(assistantBubbleMaterial)
++                                            .background(assistantBubbleColor, assistantBubbleShape),
 +                                        shape = assistantBubbleShape,
-+                                        color = assistantBubbleColor,
++                                        color = Color.Transparent,
 +                                        border = bubbleBorderStroke(settings.displaySetting, isUser = false),
 +                                        contentColor = (settings.displaySetting.assistantBubbleTextColor
 +                                            ?: settings.displaySetting.bubbleTextColor)?.let { Color(it) }
@@ -7421,7 +7425,7 @@ index a18dd69..2b16be2 100644
                                  }
                              }
                          }
-@@ -420,10 +900,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +904,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
