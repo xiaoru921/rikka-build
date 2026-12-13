@@ -6561,7 +6561,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..3eecf3d 100644
+index a18dd69..89f209a 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,9 +10,11 @@ import androidx.compose.animation.slideOutVertically
@@ -6729,7 +6729,7 @@ index a18dd69..3eecf3d 100644
      )
      var showActionsSheet by remember { mutableStateOf(false) }
      var showSelectCopySheet by remember { mutableStateOf(false) }
-@@ -133,49 +202,118 @@ fun ChatMessage(
+@@ -133,49 +202,107 @@ fun ChatMessage(
      val colorScheme = MaterialTheme.colorScheme
      Column(
          modifier = modifier.fillMaxWidth(),
@@ -6809,17 +6809,6 @@ index a18dd69..3eecf3d 100644
 +                                tint = LocalContentColor.current.copy(alpha = 0.72f),
 +                            )
 +                        }
-+                        IconButton(
-+                            onClick = onEdit,
-+                            modifier = Modifier.size(26.dp),
-+                        ) {
-+                            Icon(
-+                                imageVector = HugeIcons.Edit01,
-+                                contentDescription = null,
-+                                modifier = Modifier.size(15.dp),
-+                                tint = LocalContentColor.current.copy(alpha = 0.72f),
-+                            )
-+                        }
 +                    }
 +                }
 +
@@ -6882,16 +6871,18 @@ index a18dd69..3eecf3d 100644
              }
          }
  
-@@ -202,7 +340,7 @@ fun ChatMessage(
+@@ -202,7 +329,9 @@ fun ChatMessage(
                          showActionsSheet = true
                      },
                      onTranslate = onTranslate,
 -                    onClearTranslation = onClearTranslation
 +                    onClearTranslation = onClearTranslation,
++                    // 书摘：二号先不接功能，按钮留着但灰掉
++                    onExcerpt = null,
                  )
              }
          }
-@@ -247,7 +385,22 @@ fun ChatMessage(
+@@ -247,7 +376,22 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -6915,7 +6906,7 @@ index a18dd69..3eecf3d 100644
          )
      }
  
-@@ -261,6 +414,156 @@ fun ChatMessage(
+@@ -261,6 +405,156 @@ fun ChatMessage(
      }
  }
  
@@ -7072,7 +7063,7 @@ index a18dd69..3eecf3d 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +576,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +567,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -7083,7 +7074,7 @@ index a18dd69..3eecf3d 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +587,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +578,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7119,7 +7110,7 @@ index a18dd69..3eecf3d 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -324,7 +659,11 @@ private fun MessagePartsBlock(
+@@ -324,7 +650,11 @@ private fun MessagePartsBlock(
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7132,7 +7123,7 @@ index a18dd69..3eecf3d 100644
                          ),
                      ) { step ->
                          when (step) {
-@@ -365,52 +704,111 @@ private fun MessagePartsBlock(
+@@ -365,52 +695,111 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7276,7 +7267,7 @@ index a18dd69..3eecf3d 100644
                                  }
                              }
                          }
-@@ -420,10 +818,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +809,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -7298,7 +7289,7 @@ index a18dd69..3eecf3d 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..0fb6133 100644
+index 20f0c33..39c2777 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 @@ -8,13 +8,18 @@ import androidx.compose.foundation.layout.Column
@@ -7355,7 +7346,12 @@ index 20f0c33..0fb6133 100644
  import me.rerere.rikkahub.utils.toMessageTimeString
  import java.util.Locale
  
-@@ -78,6 +89,7 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -75,9 +86,12 @@ fun ColumnScope.ChatMessageActionButtons(
+     onOpenActionSheet: () -> Unit,
+     onTranslate: ((UIMessage, Locale) -> Unit)? = null,
+     onClearTranslation: (UIMessage) -> Unit = {},
++    // 做书摘
++    onExcerpt: (() -> Unit)? = null,
  ) {
      val context = LocalContext.current
      val settings = LocalSettings.current
@@ -7363,7 +7359,7 @@ index 20f0c33..0fb6133 100644
      var isPendingDelete by remember { mutableStateOf(false) }
      var showTranslateDialog by remember { mutableStateOf(false) }
      var showRegenerateConfirm by remember { mutableStateOf(false) }
-@@ -89,124 +101,54 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -89,125 +103,116 @@ fun ColumnScope.ChatMessageActionButtons(
          }
      }
  
@@ -7469,7 +7465,8 @@ index 20f0c33..0fb6133 100644
 +                modifier = Modifier.size(16.dp),
 +                tint = actionIconColor,
              )
--
++        }
+ 
 -            // Translation button
 -            if (onTranslate != null) {
 -                Icon(
@@ -7489,6 +7486,17 @@ index 20f0c33..0fb6133 100644
 -                    tint = actionIconColor
 -                )
 -            }
++        // 做书摘
++        IconButton(
++            onClick = { onExcerpt?.invoke() },
++            modifier = Modifier.size(32.dp),
++        ) {
++            Icon(
++                imageVector = HugeIcons.QuillWrite01,
++                contentDescription = "做书摘",
++                modifier = Modifier.size(16.dp),
++                tint = if (onExcerpt != null) actionIconColor else actionIconColor.copy(alpha = 0.3f),
++            )
          }
  
 -        Icon(
@@ -7507,27 +7515,73 @@ index 20f0c33..0fb6133 100644
 -                .size(16.dp),
 -            tint = actionIconColor
 -        )
--
++        // 朗读
++        val tts = LocalTTSState.current
++        val speaking by tts.isSpeaking.collectAsState()
++        IconButton(
++            onClick = {
++                val text = message.parts
++                    .filterIsInstance<UIMessagePart.Text>()
++                    .joinToString("\n") { it.text }
++                if (text.isNotBlank()) {
++                    if (speaking) tts.stop() else tts.speak(text)
++                }
++            },
++            modifier = Modifier.size(32.dp),
++        ) {
++            Icon(
++                imageVector = if (speaking) HugeIcons.StopCircle else HugeIcons.VolumeHigh,
++                contentDescription = "朗读",
++                modifier = Modifier.size(16.dp),
++                tint = actionIconColor,
++            )
++        }
+ 
 -        ChatMessageBranchSelector(
 -            node = node,
 -            onUpdate = onUpdate,
 -        )
--
++        // 翻译
++        IconButton(
++            onClick = { showTranslateDialog = true },
++            modifier = Modifier.size(32.dp),
++        ) {
++            Icon(
++                imageVector = HugeIcons.Translate,
++                contentDescription = "翻译",
++                modifier = Modifier.size(16.dp),
++                tint = actionIconColor,
++            )
++        }
+ 
 -        if (settings.displaySetting.showDateTimeInMessage) {
 -            Text(
 -                text = message.createdAt.toJavaLocalDateTime().toMessageTimeString(),
 -                style = MaterialTheme.typography.labelSmall,
 -                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
 -                maxLines = 1,
--            )
++        // 更多（⋯ 菜单）
++        IconButton(
++            onClick = onOpenActionSheet,
++            modifier = Modifier.size(32.dp),
++        ) {
++            Icon(
++                imageVector = HugeIcons.MoreVertical,
++                contentDescription = null,
++                modifier = Modifier.size(16.dp),
++                tint = actionIconColor,
+             )
+         }
++
 +        // 版本切换 ‹ 1/2 ›
 +        if (node.messages.size > 1) {
 +            Spacer(Modifier.width(4.dp))
 +            ChatMessageBranchSelector(node = node, onUpdate = onUpdate)
-         }
++        }
      }
  
-@@ -254,7 +196,15 @@ fun ChatMessageActionsSheet(
+     // Translation dialog
+@@ -254,7 +259,15 @@ fun ChatMessageActionsSheet(
      isFavorite: Boolean = false,
      onToggleFavorite: (() -> Unit)? = null,
      onWebViewPreview: () -> Unit,
@@ -7544,7 +7598,7 @@ index 20f0c33..0fb6133 100644
  ) {
      ModalBottomSheet(
          onDismissRequest = onDismissRequest,
-@@ -263,83 +213,128 @@ fun ChatMessageActionsSheet(
+@@ -263,83 +276,128 @@ fun ChatMessageActionsSheet(
          Column(
              modifier = Modifier
                  .fillMaxWidth()
@@ -7708,7 +7762,7 @@ index 20f0c33..0fb6133 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Edit01,
-@@ -348,7 +343,7 @@ fun ChatMessageActionsSheet(
+@@ -348,7 +406,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.edit),
@@ -7717,7 +7771,7 @@ index 20f0c33..0fb6133 100644
                      )
                  }
              }
-@@ -360,13 +355,15 @@ fun ChatMessageActionsSheet(
+@@ -360,13 +418,15 @@ fun ChatMessageActionsSheet(
                      onShare()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7734,7 +7788,7 @@ index 20f0c33..0fb6133 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Share04,
-@@ -375,7 +372,7 @@ fun ChatMessageActionsSheet(
+@@ -375,7 +435,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.share),
@@ -7743,7 +7797,7 @@ index 20f0c33..0fb6133 100644
                      )
                  }
              }
-@@ -387,13 +384,15 @@ fun ChatMessageActionsSheet(
+@@ -387,13 +447,15 @@ fun ChatMessageActionsSheet(
                      onFork()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7760,7 +7814,7 @@ index 20f0c33..0fb6133 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.GitFork,
-@@ -402,7 +401,7 @@ fun ChatMessageActionsSheet(
+@@ -402,7 +464,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.create_fork),
@@ -7769,7 +7823,7 @@ index 20f0c33..0fb6133 100644
                      )
                  }
              }
-@@ -414,25 +413,60 @@ fun ChatMessageActionsSheet(
+@@ -414,25 +476,60 @@ fun ChatMessageActionsSheet(
                          onToggleFavorite()
                      },
                      shape = MaterialTheme.shapes.medium,
@@ -7833,7 +7887,7 @@ index 20f0c33..0fb6133 100644
                          )
                      }
                  }
-@@ -445,6 +479,7 @@ fun ChatMessageActionsSheet(
+@@ -445,6 +542,7 @@ fun ChatMessageActionsSheet(
                      onDelete()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7841,7 +7895,7 @@ index 20f0c33..0fb6133 100644
                  colors = CardDefaults.cardColors(
                      containerColor = MaterialTheme.colorScheme.errorContainer
                  )
-@@ -453,8 +488,9 @@ fun ChatMessageActionsSheet(
+@@ -453,8 +551,9 @@ fun ChatMessageActionsSheet(
                      verticalAlignment = Alignment.CenterVertically,
                      horizontalArrangement = Arrangement.spacedBy(16.dp),
                      modifier = Modifier
@@ -7852,7 +7906,7 @@ index 20f0c33..0fb6133 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Delete01,
-@@ -463,7 +499,7 @@ fun ChatMessageActionsSheet(
+@@ -463,7 +562,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.delete),
