@@ -14858,10 +14858,10 @@ index 9606588..f6e1a16 100644
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/BubbleStyleSection.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/BubbleStyleSection.kt
 new file mode 100644
-index 0000000..7b8f2ed
+index 0000000..ea795e3
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/BubbleStyleSection.kt
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,418 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
@@ -14983,7 +14983,6 @@ index 0000000..7b8f2ed
 +    }
 +}
 +
-+@Composable
 +fun CardGroupScope.bubbleStyleItems(
 +    settings: Settings,
 +    display: DisplaySetting,
@@ -17625,10 +17624,10 @@ index 0000000..0c415de
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
 new file mode 100644
-index 0000000..e9c5c23
+index 0000000..f13c2d3
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
-@@ -0,0 +1,602 @@
+@@ -0,0 +1,594 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import android.content.Context
@@ -18023,20 +18022,12 @@ index 0000000..e9c5c23
 +            // 气泡预览 + 用户/助手切换
 +            var bubbleRole by remember { mutableIntStateOf(1) }
 +            item {
-+                CardGroup(
-+                    modifier = Modifier.padding(horizontal = 8.dp),
-+                ) {
-+                    item(
-+                        headlineContent = {
-+                            BubblePreviewCard(
-+                                settings = settings,
-+                                display = displaySetting,
-+                                role = bubbleRole,
-+                                onRoleChange = { bubbleRole = it },
-+                            )
-+                        },
-+                    )
-+                }
++                BubblePreviewCard(
++                    settings = settings,
++                    display = displaySetting,
++                    role = bubbleRole,
++                    onRoleChange = { bubbleRole = it },
++                )
 +            }
 +
 +            item {
