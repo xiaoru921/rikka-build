@@ -77,10 +77,10 @@ index 173c9d8..d466dd5 100644
          DatabaseUtil.setCursorWindowSize(32 * 1024 * 1024)
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
-index bef7871..8ea68e3 100644
+index bef7871..02df7ff 100644
 --- a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
-@@ -1,220 +1,232 @@
+@@ -1,220 +1,233 @@
 -package me.rerere.rikkahub
 -
 -import android.annotation.SuppressLint
@@ -339,6 +339,7 @@ index bef7871..8ea68e3 100644
 +import me.rerere.rikkahub.ui.pages.excerpt.ExcerptEditorPage
 +import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesColorsPage
 +import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesAlphaPage
++import me.rerere.rikkahub.ui.pages.setting.SettingMemoryPage
 +import me.rerere.rikkahub.ui.pages.setting.SettingProactivePage
 +import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesImagesPage
 +import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesMaterialPage
@@ -515,7 +516,7 @@ index bef7871..8ea68e3 100644
          val destination = when (intent.action) {
              ACTION_TRANSLATE -> Screen.Translator
              Intent.ACTION_SEND -> Screen.ShareHandler(
-@@ -224,511 +236,589 @@ class RouteActivity : ComponentActivity() {
+@@ -224,511 +237,595 @@ class RouteActivity : ComponentActivity() {
              Intent.ACTION_PROCESS_TEXT -> Screen.ShareHandler(
                  text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty(),
              )
@@ -929,6 +930,9 @@ index bef7871..8ea68e3 100644
 +
 +                            entry<Screen.SettingProactive> {
 +                                SettingProactivePage()
++                            }
++                            entry<Screen.SettingMemory> {
++                                SettingMemoryPage()
 +                            }
 +                            entry<Screen.SettingPreferencesAlpha> {
 +                                SettingPreferencesAlphaPage()
@@ -1431,6 +1435,9 @@ index bef7871..8ea68e3 100644
 +
 +    @Serializable
 +    data object SettingProactive : Screen
++
++    @Serializable
++    data object SettingMemory : Screen
 +
 +    @Serializable
 +    data object SettingPreferencesImages : Screen
@@ -1986,7 +1993,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..7cab32b 100644
+index 205e822..7fad6e5 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -2081,18 +2088,24 @@ index 205e822..7cab32b 100644
              )
          }
          .onEach {
-@@ -524,6 +551,10 @@ data class Settings(
+@@ -524,6 +551,16 @@ data class Settings(
      val customThemes: List<CustomTheme> = emptyList(),
      val developerMode: Boolean = false,
      val displaySetting: DisplaySetting = DisplaySetting(),
 +    // 全局正则：跟助手无关的一套脚本，所有会话共用（酒馆语义，见 data/st/regex）
 +    val globalRegexes: List<RegexScript> = emptyList(),
++    // 记忆库：节点式，按关键词挑几条注入，见 data/model/MemoryItem.kt
++    val memories: List<me.rerere.rikkahub.data.model.MemoryItem> = emptyList(),
++    // 每轮最多带几条记忆（锁定的不受限）
++    val memoryInjectLimit: Int = 5,
++    // 关键词没命中时：true = 一条都不带，false = 带最新的几条
++    val memoryStrictKeyword: Boolean = true,
 +    // AI 主动发消息：只在 App 活着时跑，见 data/service/ProactiveMessageRunner
 +    val proactiveMessageSetting: ProactiveMessageSetting = ProactiveMessageSetting(),
      val networkSetting: NetworkSetting = NetworkSetting(),
      val favoriteModels: List<Uuid> = emptyList(),
      val chatModelId: Uuid = Uuid.random(),
-@@ -558,6 +589,11 @@ data class Settings(
+@@ -558,6 +595,11 @@ data class Settings(
      val modeInjections: List<PromptInjection.ModeInjection> = DEFAULT_MODE_INJECTIONS,
      val lorebooks: List<Lorebook> = emptyList(),
      val quickMessages: List<QuickMessage> = emptyList(),
@@ -2104,7 +2117,7 @@ index 205e822..7cab32b 100644
      val webServerEnabled: Boolean = false,
      val webServerPort: Int = 8080,
      val webServerJwtEnabled: Boolean = false,
-@@ -582,6 +618,76 @@ data class NetworkSetting(
+@@ -582,6 +624,76 @@ data class NetworkSetting(
      val enableAutoRetry: Boolean = true,
  )
  
@@ -2181,7 +2194,7 @@ index 205e822..7cab32b 100644
  @Serializable
  enum class ChatFontFamily {
      @SerialName("default")
-@@ -595,6 +701,16 @@ enum class ChatFontFamily {
+@@ -595,6 +707,16 @@ enum class ChatFontFamily {
      CUSTOM,
  }
  
@@ -2198,7 +2211,7 @@ index 205e822..7cab32b 100644
  @Serializable
  enum class BackgroundEffectType {
      @SerialName("blur")
-@@ -604,17 +720,114 @@ enum class BackgroundEffectType {
+@@ -604,17 +726,114 @@ enum class BackgroundEffectType {
      GLASS,
  }
  
@@ -2314,7 +2327,7 @@ index 205e822..7cab32b 100644
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -642,10 +855,286 @@ data class DisplaySetting(
+@@ -642,10 +861,286 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -3022,6 +3035,45 @@ index 10a261e..127f2eb 100644
              val node = newNodes
                  .getOrElse(index) { message.toMessageNode() }
  
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
+new file mode 100644
+index 0000000..a5112d5
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
+@@ -0,0 +1,33 @@
++package me.rerere.rikkahub.data.model
++
++import kotlinx.serialization.Serializable
++import kotlin.uuid.Uuid
++
++/**
++ * 一条记忆。
++ *
++ * 跟助手自带那套「记忆文件」不是一回事：那套是每轮整份读进去，记忆一多就烧 token。
++ * 这套是「节点」——按关键词挑几条带，平时躺在库里不动。
++ */
++@Serializable
++data class MemoryItem(
++    val id: String = Uuid.random().toString(),
++    /** 标题：一句话概括，也是去重和定位用的键 */
++    val title: String = "",
++    /** 正文：可以比标题长，写细节 */
++    val content: String = "",
++    /** 标签，逗号分隔。注入时靠它做关键词匹配 */
++    val tags: String = "",
++    /** 文件夹，比如「用户档案/近期动态」，用来分组和连线 */
++    val folder: String = "",
++    /** 锁定的记忆：不管关键词有没有命中，每轮都带 */
++    val locked: Boolean = false,
++    /** 重要性 0..1，自己标的 */
++    val importance: Float = 0.5f,
++    /** 可信度 0..1，AI 记的有可能是错的 */
++    val credibility: Float = 0.5f,
++    /** 来源：manual / ai_created */
++    val source: String = "manual",
++    val createdAt: Long = System.currentTimeMillis(),
++    val updatedAt: Long = System.currentTimeMillis(),
++)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/RegexCache.kt b/app/src/main/java/me/rerere/rikkahub/data/model/RegexCache.kt
 new file mode 100644
 index 0000000..db44728
@@ -16697,6 +16749,331 @@ index 0000000..07a6520
 +        },
 +    )
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
+new file mode 100644
+index 0000000..56fffa0
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
+@@ -0,0 +1,319 @@
++package me.rerere.rikkahub.ui.pages.setting
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.material3.AlertDialog
++import androidx.compose.material3.LargeFlexibleTopAppBar
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.Scaffold
++import androidx.compose.material3.Slider
++import androidx.compose.material3.Switch
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.material3.TopAppBarDefaults
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.input.nestedscroll.nestedScroll
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import me.rerere.rikkahub.data.model.MemoryItem
++import me.rerere.rikkahub.ui.components.nav.BackButton
++import me.rerere.rikkahub.ui.components.ui.CardGroup
++import me.rerere.rikkahub.ui.theme.CustomColors
++import org.koin.androidx.compose.koinViewModel
++import kotlin.math.roundToInt
++
++/**
++ * 记忆库。
++ *
++ * 一条记忆就是一个节点：标题 + 正文 + 标签 + 文件夹 + 锁定。
++ * 锁定的每轮必带，其余按关键词挑几条。
++ */
++@Composable
++fun SettingMemoryPage(vm: SettingVM = koinViewModel()) {
++    val settings by vm.settings.collectAsStateWithLifecycle()
++    val memories = settings.memories
++
++    // 正在编辑的那条（null = 没在编辑）
++    var editing by remember { mutableStateOf<MemoryItem?>(null) }
++    var creating by remember { mutableStateOf(false) }
++
++    fun save(item: MemoryItem) {
++        val list = settings.memories.toMutableList()
++        val index = list.indexOfFirst { it.id == item.id }
++        val stamped = item.copy(updatedAt = System.currentTimeMillis())
++        if (index >= 0) list[index] = stamped else list.add(stamped)
++        vm.updateSettings(vm.settings.value.copy(memories = list))
++    }
++
++    fun delete(item: MemoryItem) {
++        vm.updateSettings(
++            vm.settings.value.copy(memories = settings.memories.filterNot { it.id == item.id })
++        )
++    }
++
++    fun toggleLock(item: MemoryItem) {
++        save(item.copy(locked = !item.locked))
++    }
++
++    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
++
++    if (creating) {
++        MemoryEditDialog(
++            initial = MemoryItem(),
++            onDismiss = { creating = false },
++            onSave = {
++                save(it)
++                creating = false
++            },
++        )
++    }
++    editing?.let { target ->
++        MemoryEditDialog(
++            initial = target,
++            onDismiss = { editing = null },
++            onSave = {
++                save(it)
++                editing = null
++            },
++        )
++    }
++
++    Scaffold(
++        topBar = {
++            LargeFlexibleTopAppBar(
++                title = { Text("记忆库") },
++                navigationIcon = { BackButton() },
++                actions = {
++                    TextButton(onClick = { creating = true }) { Text("新增") }
++                },
++                scrollBehavior = scrollBehavior,
++                colors = CustomColors.topBarColors,
++            )
++        },
++        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
++        containerColor = CustomColors.topBarColors.containerColor,
++    ) { contentPadding ->
++        LazyColumn(
++            modifier = Modifier.fillMaxSize(),
++            contentPadding = contentPadding,
++            verticalArrangement = Arrangement.spacedBy(16.dp),
++        ) {
++            item {
++                CardGroup(
++                    modifier = Modifier.padding(horizontal = 8.dp),
++                    title = { Text("注入规则") },
++                ) {
++                    item(
++                        headlineContent = { Text("每轮最多带几条") },
++                        supportingContent = {
++                            Column {
++                                Row(
++                                    modifier = Modifier.fillMaxWidth(),
++                                    verticalAlignment = Alignment.CenterVertically,
++                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
++                                ) {
++                                    Slider(
++                                        value = settings.memoryInjectLimit.coerceIn(0, 20).toFloat(),
++                                        onValueChange = {
++                                            vm.updateSettings(
++                                                vm.settings.value.copy(memoryInjectLimit = it.roundToInt())
++                                            )
++                                        },
++                                        valueRange = 0f..20f,
++                                        steps = 19,
++                                        modifier = Modifier.weight(1f),
++                                    )
++                                    Text("${settings.memoryInjectLimit} 条")
++                                }
++                                Text(
++                                    "锁定的记忆不受这个限制，永远带上。",
++                                    style = MaterialTheme.typography.bodySmall,
++                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                )
++                            }
++                        },
++                    )
++                    item(
++                        headlineContent = { Text("关键词没命中就一条不带") },
++                        supportingContent = {
++                            Text("关掉的话，没命中也会带上最新的几条。")
++                        },
++                        trailingContent = {
++                            Switch(
++                                checked = settings.memoryStrictKeyword,
++                                onCheckedChange = {
++                                    vm.updateSettings(
++                                        vm.settings.value.copy(memoryStrictKeyword = it)
++                                    )
++                                },
++                            )
++                        },
++                    )
++                }
++            }
++
++            if (memories.isEmpty()) {
++                item {
++                    Text(
++                        "还没有记忆。点右上角「新增」，或者以后从聊天里总结。",
++                        style = MaterialTheme.typography.bodySmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        modifier = Modifier.padding(horizontal = 16.dp),
++                    )
++                }
++            }
++
++            // 锁定的排前面
++            val sorted = memories.sortedWith(
++                compareByDescending<MemoryItem> { it.locked }.thenByDescending { it.updatedAt }
++            )
++
++            item {
++                CardGroup(
++                    modifier = Modifier.padding(horizontal = 8.dp),
++                    title = { Text("全部记忆（${memories.size} 条）") },
++                ) {
++                    sorted.forEach { memory ->
++                        item(
++                            headlineContent = {
++                                Text(
++                                    (if (memory.locked) "🔒 " else "") + memory.title.ifBlank { "未命名" }
++                                )
++                            },
++                            supportingContent = {
++                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
++                                    if (memory.content.isNotBlank()) {
++                                        Text(
++                                            memory.content,
++                                            maxLines = 3,
++                                            style = MaterialTheme.typography.bodySmall,
++                                        )
++                                    }
++                                    val meta = buildList {
++                                        if (memory.tags.isNotBlank()) add(memory.tags)
++                                        if (memory.folder.isNotBlank()) add(memory.folder)
++                                        add("重要 ${(memory.importance * 100).roundToInt()}%")
++                                    }.joinToString(" · ")
++                                    Text(
++                                        meta,
++                                        style = MaterialTheme.typography.labelSmall,
++                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                    )
++                                }
++                            },
++                            trailingContent = {
++                                Row(verticalAlignment = Alignment.CenterVertically) {
++                                    TextButton(onClick = { toggleLock(memory) }) {
++                                        Text(if (memory.locked) "解锁" else "锁定")
++                                    }
++                                    TextButton(onClick = { editing = memory }) { Text("改") }
++                                    TextButton(onClick = { delete(memory) }) { Text("删") }
++                                }
++                            },
++                        )
++                    }
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun MemoryEditDialog(
++    initial: MemoryItem,
++    onDismiss: () -> Unit,
++    onSave: (MemoryItem) -> Unit,
++) {
++    var title by remember { mutableStateOf(initial.title) }
++    var content by remember { mutableStateOf(initial.content) }
++    var tags by remember { mutableStateOf(initial.tags) }
++    var folder by remember { mutableStateOf(initial.folder) }
++    var locked by remember { mutableStateOf(initial.locked) }
++    var importance by remember { mutableStateOf(initial.importance) }
++
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        title = { Text(if (initial.title.isBlank()) "新增记忆" else "编辑记忆") },
++        text = {
++            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                OutlinedTextField(
++                    value = title,
++                    onValueChange = { title = it },
++                    label = { Text("标题") },
++                    modifier = Modifier.fillMaxWidth(),
++                    singleLine = true,
++                )
++                OutlinedTextField(
++                    value = content,
++                    onValueChange = { content = it },
++                    label = { Text("内容") },
++                    modifier = Modifier.fillMaxWidth(),
++                    minLines = 3,
++                )
++                OutlinedTextField(
++                    value = tags,
++                    onValueChange = { tags = it },
++                    label = { Text("标签（逗号分隔）") },
++                    modifier = Modifier.fillMaxWidth(),
++                    singleLine = true,
++                )
++                OutlinedTextField(
++                    value = folder,
++                    onValueChange = { folder = it },
++                    label = { Text("文件夹（可留空）") },
++                    modifier = Modifier.fillMaxWidth(),
++                    singleLine = true,
++                )
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    Text("锁定（每轮必带）", style = MaterialTheme.typography.bodySmall)
++                    Switch(checked = locked, onCheckedChange = { locked = it })
++                }
++                Row(
++                    modifier = Modifier.fillMaxWidth(),
++                    verticalAlignment = Alignment.CenterVertically,
++                    horizontalArrangement = Arrangement.spacedBy(8.dp),
++                ) {
++                    Text("重要性", style = MaterialTheme.typography.bodySmall)
++                    Slider(
++                        value = importance,
++                        onValueChange = { importance = it },
++                        valueRange = 0f..1f,
++                        modifier = Modifier.weight(1f),
++                    )
++                    Text("${(importance * 100).roundToInt()}%")
++                }
++            }
++        },
++        confirmButton = {
++            TextButton(
++                onClick = {
++                    onSave(
++                        initial.copy(
++                            title = title.trim(),
++                            content = content.trim(),
++                            tags = tags.trim(),
++                            folder = folder.trim(),
++                            locked = locked,
++                            importance = importance,
++                        )
++                    )
++                }
++            ) { Text("保存") }
++        },
++        dismissButton = {
++            TextButton(onClick = onDismiss) { Text("取消") }
++        },
++    )
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 index bad86ed..4cc852c 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
@@ -18977,13 +19354,14 @@ index 0000000..14c520f
 +        }
 +    }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt
-index c296a24..a023d8d 100644
+index c296a24..f131f09 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt
-@@ -15,12 +15,21 @@ import androidx.compose.ui.Modifier
+@@ -15,12 +15,22 @@ import androidx.compose.ui.Modifier
  import androidx.compose.ui.input.nestedscroll.nestedScroll
  import androidx.compose.ui.res.stringResource
  import androidx.compose.ui.unit.dp
++import me.rerere.hugeicons.stroke.Brain02
 +import me.rerere.hugeicons.stroke.MessageAdd01
  import me.rerere.hugeicons.HugeIcons
  import me.rerere.hugeicons.stroke.Notification01
@@ -19002,7 +19380,7 @@ index c296a24..a023d8d 100644
  import me.rerere.rikkahub.R
  import me.rerere.rikkahub.Screen
  import me.rerere.rikkahub.ui.components.nav.BackButton
-@@ -59,12 +68,54 @@ fun SettingPreferencesPage() {
+@@ -59,12 +69,60 @@ fun SettingPreferencesPage() {
                  CardGroup(
                      modifier = Modifier.padding(horizontal = 8.dp),
                  ) {
@@ -19023,6 +19401,12 @@ index c296a24..a023d8d 100644
 +                        leadingContent = { Icon(HugeIcons.Colors, null) },
 +                        headlineContent = { Text("颜色自定义") },
 +                        supportingContent = { Text("气泡、背景、主色调等颜色") },
++                    )
++                    item(
++                        onClick = { navController.navigate(Screen.SettingMemory) },
++                        leadingContent = { Icon(HugeIcons.Brain02, null) },
++                        headlineContent = { Text("记忆库") },
++                        supportingContent = { Text("节点式记忆：锁定的每轮必带，其余按关键词挑") },
 +                    )
 +                    item(
 +                        onClick = { navController.navigate(Screen.SettingProactive) },
