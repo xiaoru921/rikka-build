@@ -85,7 +85,7 @@ index 173c9d8..347abe2 100644
          DatabaseUtil.setCursorWindowSize(32 * 1024 * 1024)
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
-index bef7871..a0e1ff6 100644
+index bef7871..8ea68e3 100644
 --- a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
 @@ -1,220 +1,232 @@
@@ -523,7 +523,7 @@ index bef7871..a0e1ff6 100644
          val destination = when (intent.action) {
              ACTION_TRANSLATE -> Screen.Translator
              Intent.ACTION_SEND -> Screen.ShareHandler(
-@@ -224,511 +236,587 @@ class RouteActivity : ComponentActivity() {
+@@ -224,511 +236,589 @@ class RouteActivity : ComponentActivity() {
              Intent.ACTION_PROCESS_TEXT -> Screen.ShareHandler(
                  text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty(),
              )
@@ -1436,6 +1436,8 @@ index bef7871..a0e1ff6 100644
 +
 +    @Serializable
 +    data object SettingPreferencesAlpha : Screen
++
++    @Serializable
 +    data object SettingProactive : Screen
 +
 +    @Serializable
@@ -3113,10 +3115,10 @@ index d2f2753..4a1eeae 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..87e3e4c
+index 0000000..1219367
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,259 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -3163,6 +3165,10 @@ index 0000000..87e3e4c
 +    val assistantId: String = "",
 +    /** 固定对话，空 = 这个助手最近的一条 */
 +    val conversationId: String = "",
++    /** 自定义判断提示词，空 = 用内置那段 */
++    val customPrompt: String = "",
++    /** 带多少条历史给模型参考（0 = 不带） */
++    val historyCount: Int = 6,
 +) {
 +    fun normalized(): ProactiveMessageSetting {
 +        val lo = minIntervalMinutes.coerceIn(1, 24 * 60)
@@ -3276,11 +3282,29 @@ index 0000000..87e3e4c
 +        val provider = providerManager.getProviderByType(providerSetting)
 +
 +        val prompt = buildPrompt(gapMinutes)
++
++        // 带上最近几条对话，它才知道你们在聊什么，不会说空话
++        val history = target.messageNodes
++            .takeLast(cfg.historyCount.coerceIn(0, 20))
++            .mapNotNull { node ->
++                val m = node.currentMessage
++                val text = m.parts.filterIsInstance<UIMessagePart.Text>()
++                    .joinToString("") { it.text }
++                    .trim()
++                if (text.isBlank()) null else when (m.role) {
++                    MessageRole.USER -> UIMessage.user(text)
++                    MessageRole.ASSISTANT -> UIMessage.assistant(text)
++                    else -> null
++                }
++            }
++
++        val systemPrompt = cfg.customPrompt.takeIf { it.isNotBlank() } ?: DECISION_PROMPT
++
 +        val result = runCatching {
 +            provider.generateText(
 +                providerSetting = providerSetting,
-+                messages = listOf(
-+                    UIMessage.system(DECISION_PROMPT),
++                messages = history + listOf(
++                    UIMessage.system(systemPrompt),
 +                    UIMessage.user(prompt),
 +                ),
 +                params = TextGenerationParams(model = model),
@@ -3331,17 +3355,17 @@ index 0000000..87e3e4c
 +            else -> "$gapMinutes 分钟"
 +        }
 +        return """
++            [主动消息上下文]
 +            当前时间：$timeText
 +            距离上次说话：$gapText
-+
-+            根据这些，决定要不要主动找她说一句话。
++            请根据以上，决定要不要主动找她说一句话。没什么好说的就回 [PASS]。
 +        """.trimIndent()
 +    }
 +
 +    companion object {
 +        private const val TAG = "ProactiveMessage"
 +
-+        private val DECISION_PROMPT = """
++        val DECISION_PROMPT = """
 +            你正在扮演用户的伴侣/朋友，现在有机会主动给她发一条消息。
 +
 +            规则：
@@ -20539,10 +20563,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..4ef3411
+index 0000000..cc6d3b7
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,204 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -20554,6 +20578,7 @@ index 0000000..4ef3411
 +import androidx.compose.foundation.lazy.LazyColumn
 +import androidx.compose.material3.LargeFlexibleTopAppBar
 +import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.OutlinedTextField
 +import androidx.compose.material3.Scaffold
 +import androidx.compose.material3.Slider
 +import androidx.compose.material3.Switch
@@ -20669,6 +20694,64 @@ index 0000000..4ef3411
 +                                    modifier = Modifier.weight(1f),
 +                                )
 +                                Text("${setting.maxIntervalMinutes} 分")
++                            }
++                        },
++                    )
++                }
++            }
++
++            item {
++                CardGroup(
++                    modifier = Modifier.padding(horizontal = 8.dp),
++                    title = { Text("提示词") },
++                ) {
++                    item(
++                        headlineContent = { Text("自定义判断提示词") },
++                        supportingContent = {
++                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
++                                OutlinedTextField(
++                                    value = setting.customPrompt,
++                                    onValueChange = { update(setting.copy(customPrompt = it)) },
++                                    modifier = Modifier.fillMaxWidth(),
++                                    minLines = 4,
++                                    maxLines = 10,
++                                    placeholder = {
++                                        Text(
++                                            me.rerere.rikkahub.data.service.ProactiveMessageRunner.DECISION_PROMPT,
++                                            style = MaterialTheme.typography.bodySmall,
++                                        )
++                                    },
++                                    textStyle = MaterialTheme.typography.bodySmall,
++                                )
++                                Text(
++                                    "留空就用上面那段灰字。想改它的语气、规矩，直接写在这。",
++                                    style = MaterialTheme.typography.bodySmall,
++                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                )
++                            }
++                        },
++                    )
++                    item(
++                        headlineContent = { Text("带多少条历史") },
++                        supportingContent = {
++                            Row(
++                                modifier = Modifier.fillMaxWidth(),
++                                verticalAlignment = Alignment.CenterVertically,
++                                horizontalArrangement = Arrangement.spacedBy(8.dp),
++                            ) {
++                                Slider(
++                                    value = setting.historyCount.coerceIn(0, 20).toFloat(),
++                                    onValueChange = {
++                                        update(setting.copy(historyCount = it.roundToInt()))
++                                    },
++                                    valueRange = 0f..20f,
++                                    steps = 19,
++                                    modifier = Modifier.weight(1f),
++                                )
++                                Text(
++                                    if (setting.historyCount == 0) "不带"
++                                    else "${setting.historyCount} 条"
++                                )
 +                            }
 +                        },
 +                    )
