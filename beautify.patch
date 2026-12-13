@@ -1945,7 +1945,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..f109118 100644
+index 205e822..243dcee 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -38,6 +38,7 @@ import me.rerere.rikkahub.data.datastore.migration.PreferenceStoreV1Migration
@@ -2481,7 +2481,7 @@ index 205e822..f109118 100644
 +    // 界面材质·气泡：用户 / AI 气泡单独选材质，默认 SOLID = 与改动前逐像素一致
 +    val bubbleSurfaceMaterial: SurfaceMaterial = SurfaceMaterial.SOLID,
 +    // 材质模糊强度（dp），0..40，滑块范围一致
-+    val materialBlurRadius: Int = 16,
++    val materialBlurRadius: Int = 14,
 +    // 聊天气泡实时模糊：性能敏感，默认关闭
 +    val bubbleRealtimeBlur: Boolean = false,
 +    // 主题基色的配色算法
@@ -6601,7 +6601,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..b940895 100644
+index a18dd69..d2c5c33 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,17 @@ import androidx.compose.animation.fadeIn
@@ -6942,7 +6942,7 @@ index a18dd69..b940895 100644
          )
      }
  
-@@ -261,6 +393,192 @@ fun ChatMessage(
+@@ -261,6 +393,208 @@ fun ChatMessage(
      }
  }
  
@@ -6955,25 +6955,41 @@ index a18dd69..b940895 100644
 + * 用它包一层，气泡就有了明确的边，不再是"一片雾"。
 + */
 +private fun bubbleBorderStroke(setting: DisplaySetting, isUser: Boolean): BorderStroke? {
-+    val color = if (isUser) {
++    // 没单独设颜色时，也给一圈很淡的线（Kelivo 的默认：0.8dp、14–16% 的 outlineVariant）
++    val customColor = if (isUser) {
 +        setting.userBubbleBorderColor ?: setting.bubbleBorderColor
 +    } else {
 +        setting.assistantBubbleBorderColor ?: setting.bubbleBorderColor
-+    } ?: return null
++    }
 +
 +    val width = if (isUser) {
 +        if (setting.userBubbleBorderWidth >= 0f) setting.userBubbleBorderWidth else setting.bubbleBorderWidth
 +    } else {
 +        if (setting.assistantBubbleBorderWidth >= 0f) setting.assistantBubbleBorderWidth else setting.bubbleBorderWidth
 +    }
-+    if (width <= 0f) return null
++
++    val isFrosted = setting.bubbleSurfaceMaterial == SurfaceMaterial.FROSTED ||
++        setting.bubbleSurfaceMaterial == SurfaceMaterial.LIQUID
 +
 +    val alpha = if (isUser) {
 +        if (setting.userBubbleBorderAlpha >= 0f) setting.userBubbleBorderAlpha else setting.bubbleBorderAlpha
 +    } else {
 +        if (setting.assistantBubbleBorderAlpha >= 0f) setting.assistantBubbleBorderAlpha else setting.bubbleBorderAlpha
++    }.coerceIn(0f, 1f)
++
++    if (customColor == null) {
++        // 没选颜色：用主题那条淡线。滑块 100% = Kelivo 那种 16%，0% = 关掉
++        val w = if (width > 0f) width else 0.8f
++        val scale = if (isFrosted) 0.14f else 0.16f
++        if (alpha <= 0f) return null
++        return BorderStroke(
++            width = w.dp,
++            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha * scale)
++        )
 +    }
-+    return BorderStroke(width = width.dp, color = Color(color).copy(alpha = alpha.coerceIn(0f, 1f)))
++
++    if (width <= 0f || alpha <= 0f) return null
++    return BorderStroke(width = width.dp, color = Color(customColor).copy(alpha = alpha))
 +}
 +
 +@Composable
@@ -7016,18 +7032,17 @@ index a18dd69..b940895 100644
 + * - LIQUID：真挂了 haze-glass 时底色交给 glass 自己上（透明），否则退回半透明底保证可读。
 + */
 +private fun bubbleMaterialColor(setting: DisplaySetting, base: Color): Color {
-+    // 实时模糊开着时给模糊留出可见度，与改动前完全一致
-+    val withBlurRoom = if (setting.bubbleRealtimeBlur) {
-+        base.copy(alpha = (base.alpha * 0.55f).coerceIn(0.05f, 1f))
-+    } else {
-+        base
-+    }
++    // 照 Kelivo 的做法：
++    // 纯色 = 实心（你调多少就是多少，绝不再偷偷压）
++    // 磨砂 = 再乘 0.66，让背后的模糊透上来
++    // 半透明 = 乘 0.55，不糊
++    val frosted = base.copy(alpha = (base.alpha * 0.66f).coerceIn(0.02f, 1f))
 +    val translucent = base.copy(alpha = (base.alpha * TRANSLUCENT_CONTAINER_ALPHA).coerceIn(0.05f, 1f))
 +    return when (setting.bubbleSurfaceMaterial) {
-+        SurfaceMaterial.SOLID -> withBlurRoom
++        SurfaceMaterial.SOLID -> base
 +        SurfaceMaterial.TRANSLUCENT -> translucent
-+        SurfaceMaterial.FROSTED -> translucent
-+        SurfaceMaterial.LIQUID -> if (setting.bubbleRealtimeBlur) Color.Transparent else translucent
++        SurfaceMaterial.FROSTED -> frosted
++        SurfaceMaterial.LIQUID -> frosted
 +    }
 +}
 +
@@ -7050,7 +7065,8 @@ index a18dd69..b940895 100644
 +    val material = display.bubbleSurfaceMaterial
 +    // 半透明 = 只改底色，永远不模糊
 +    if (material == SurfaceMaterial.TRANSLUCENT) return Modifier
-+    if (!display.bubbleRealtimeBlur || hazeState == null) return Modifier
++    // 磨砂 / 玻璃：选了就默认糊，不再看「实时模糊」那个开关
++    if (hazeState == null) return Modifier
 +    // 与原来的气泡模糊一样至少留 4dp，避免 0dp 时糊层等于没开还白算一遍
 +    val blurDp = display.materialBlurDp().coerceAtLeast(4)
 +    return when (material) {
@@ -7135,7 +7151,7 @@ index a18dd69..b940895 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +591,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +607,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -7146,7 +7162,7 @@ index a18dd69..b940895 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +602,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +618,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7182,7 +7198,7 @@ index a18dd69..b940895 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -319,14 +669,54 @@ private fun MessagePartsBlock(
+@@ -319,14 +685,54 @@ private fun MessagePartsBlock(
              is MessagePartBlock.ThinkingBlock -> {
                  if (block.steps.isNotEmpty()) {
                      val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
@@ -7239,7 +7255,7 @@ index a18dd69..b940895 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
-@@ -356,6 +746,8 @@ private fun MessagePartsBlock(
+@@ -356,6 +762,8 @@ private fun MessagePartsBlock(
                                  }
                              }
                          }
@@ -7248,7 +7264,7 @@ index a18dd69..b940895 100644
                      }
                  }
              }
-@@ -365,52 +757,158 @@ private fun MessagePartsBlock(
+@@ -365,52 +773,158 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7379,7 +7395,7 @@ index a18dd69..b940895 100644
 +                                                (settings.displaySetting.assistantBubbleTextColor
 +                                                    ?: settings.displaySetting.bubbleTextColor)?.let { Color(it) }
 +                                                    ?: bubbleContentColor(settings.displaySetting, assistantBubbleColor)
-+                                            )
+                                             )
 +                                        ) {
 +                                        // 气泡背景图垫在最底层，圆角交给外层 Box 的 clip
 +                                        Box {
@@ -7387,7 +7403,7 @@ index a18dd69..b940895 100644
 +                                                image = rememberBubbleImage(settings.displaySetting.assistantBubbleImage),
 +                                                maskColor = assistantBubbleColor.copy(alpha = 0.55f),
 +                                                tint = settings.displaySetting.backgroundImageTint,
-                                             )
++                                            )
 +                                            Column(modifier = Modifier.padding(8.dp)) {
 +                                                // AI 气泡：段首缩进挂在这里（用户气泡不包这层，保持顶格）
 +                                                CompositionLocalProvider(
@@ -7405,11 +7421,11 @@ index a18dd69..b940895 100644
 +                                                    )
 +                                                }
 +                                            }
-                                         }
 +                                        }
-+                                    }
-+                                    }
+                                         }
                                      }
++                                    }
++                                    }
                                  } else {
 -                                    MarkdownBlock(
 -                                        content = part.text.replaceRegexes(
@@ -7442,7 +7458,7 @@ index a18dd69..b940895 100644
                                  }
                              }
                          }
-@@ -420,10 +918,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +934,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -18271,10 +18287,10 @@ index 0000000..65d36c6
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesMaterialPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesMaterialPage.kt
 new file mode 100644
-index 0000000..a9b4c53
+index 0000000..14c520f
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesMaterialPage.kt
-@@ -0,0 +1,266 @@
+@@ -0,0 +1,240 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -18292,7 +18308,6 @@ index 0000000..a9b4c53
 +import androidx.compose.material3.SegmentedButtonDefaults
 +import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 +import androidx.compose.material3.Slider
-+import androidx.compose.material3.Switch
 +import androidx.compose.material3.Text
 +import androidx.compose.material3.TextButton
 +import androidx.compose.material3.TopAppBarDefaults
@@ -18401,14 +18416,10 @@ index 0000000..a9b4c53
 +                                    },
 +                                )
 +                                Text(
-+                                    text = if (bubbleMaterial.needsHaze() && !displaySetting.bubbleRealtimeBlur) {
-+                                        "磨砂 / 液态玻璃要打开下面的「聊天气泡实时模糊」才会真的模糊；现在只显示半透明底色"
-+                                    } else {
-+                                        materialDescription(
-+                                            material = bubbleMaterial,
-+                                            realtimeBlur = displaySetting.bubbleRealtimeBlur,
-+                                        )
-+                                    },
++                                    text = materialDescription(
++                                        material = bubbleMaterial,
++                                        realtimeBlur = true,
++                                    ),
 +                                )
 +                            }
 +                        },
@@ -18459,32 +18470,12 @@ index 0000000..a9b4c53
 +                            }
 +                        },
 +                    )
-+                    item(
-+                        headlineContent = { Text("聊天气泡实时模糊") },
-+                        supportingContent = {
-+                            Text(
-+                                if (displaySetting.bubbleRealtimeBlur) {
-+                                    "气泡会跟着背后的内容实时模糊（性能敏感，长列表里可能掉帧）"
-+                                } else {
-+                                    "关闭时气泡一律不做实时模糊，磨砂 / 液态只保留半透明底色（默认关闭）"
-+                                }
-+                            )
-+                        },
-+                        trailingContent = {
-+                            Switch(
-+                                checked = displaySetting.bubbleRealtimeBlur,
-+                                onCheckedChange = {
-+                                    updateDisplaySetting(displaySetting.copy(bubbleRealtimeBlur = it))
-+                                },
-+                            )
-+                        },
-+                    )
 +                }
 +            }
 +
 +            item {
 +                Text(
-+                    text = "纯色 = 原样；半透明 = 只把底色压淡；磨砂 / 液态玻璃 = 背景实时模糊。没有背景图或纯色壁纸时，模糊效果几乎看不出来。",
++                    text = "纯色 = 原样；半透明 = 只把底色压淡；磨砂 = 背景实时模糊（选了就生效）。没有背景图或纯色壁纸时，模糊效果几乎看不出来。",
 +                    style = MaterialTheme.typography.bodySmall,
 +                    color = MaterialTheme.colorScheme.onSurfaceVariant,
 +                    modifier = Modifier.padding(horizontal = 16.dp),
@@ -18497,9 +18488,8 @@ index 0000000..a9b4c53
 +/** 四档材质和显示名，顺序就是分段按钮的顺序 */
 +private val materialChoices: List<Pair<SurfaceMaterial, String>> = listOf(
 +    SurfaceMaterial.SOLID to "纯色",
-+    SurfaceMaterial.TRANSLUCENT to "半透",
++    SurfaceMaterial.TRANSLUCENT to "半透明",
 +    SurfaceMaterial.FROSTED to "磨砂",
-+    SurfaceMaterial.LIQUID to "玻璃",
 +)
 +
 +/** 一行四选一的分段按钮（Material3 SingleChoiceSegmentedButtonRow） */
