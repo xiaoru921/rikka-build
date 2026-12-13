@@ -6601,7 +6601,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..d2c5c33 100644
+index a18dd69..b551194 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,17 @@ import androidx.compose.animation.fadeIn
@@ -6942,7 +6942,7 @@ index a18dd69..d2c5c33 100644
          )
      }
  
-@@ -261,6 +393,208 @@ fun ChatMessage(
+@@ -261,6 +393,209 @@ fun ChatMessage(
      }
  }
  
@@ -6954,6 +6954,7 @@ index a18dd69..d2c5c33 100644
 + * 气泡边框：设了颜色、宽度大于 0 才画。
 + * 用它包一层，气泡就有了明确的边，不再是"一片雾"。
 + */
++@Composable
 +private fun bubbleBorderStroke(setting: DisplaySetting, isUser: Boolean): BorderStroke? {
 +    // 没单独设颜色时，也给一圈很淡的线（Kelivo 的默认：0.8dp、14–16% 的 outlineVariant）
 +    val customColor = if (isUser) {
@@ -7151,7 +7152,7 @@ index a18dd69..d2c5c33 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +607,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +608,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -7162,7 +7163,7 @@ index a18dd69..d2c5c33 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +618,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +619,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7198,7 +7199,7 @@ index a18dd69..d2c5c33 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -319,14 +685,54 @@ private fun MessagePartsBlock(
+@@ -319,14 +686,54 @@ private fun MessagePartsBlock(
              is MessagePartBlock.ThinkingBlock -> {
                  if (block.steps.isNotEmpty()) {
                      val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
@@ -7255,7 +7256,7 @@ index a18dd69..d2c5c33 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
-@@ -356,6 +762,8 @@ private fun MessagePartsBlock(
+@@ -356,6 +763,8 @@ private fun MessagePartsBlock(
                                  }
                              }
                          }
@@ -7264,7 +7265,7 @@ index a18dd69..d2c5c33 100644
                      }
                  }
              }
-@@ -365,52 +773,158 @@ private fun MessagePartsBlock(
+@@ -365,52 +774,158 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7458,7 +7459,7 @@ index a18dd69..d2c5c33 100644
                                  }
                              }
                          }
-@@ -420,10 +934,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +935,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
