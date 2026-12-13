@@ -7271,7 +7271,7 @@ index a18dd69..2b3ab63 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..08f74ff 100644
+index 20f0c33..3719509 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 @@ -8,13 +8,18 @@ import androidx.compose.foundation.layout.Column
@@ -7336,7 +7336,7 @@ index 20f0c33..08f74ff 100644
      var isPendingDelete by remember { mutableStateOf(false) }
      var showTranslateDialog by remember { mutableStateOf(false) }
      var showRegenerateConfirm by remember { mutableStateOf(false) }
-@@ -89,125 +101,107 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -89,125 +101,112 @@ fun ColumnScope.ChatMessageActionButtons(
          }
      }
  
@@ -7349,7 +7349,12 @@ index 20f0c33..08f74ff 100644
 +    Row(
 +        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
 +        verticalAlignment = Alignment.CenterVertically,
-+        horizontalArrangement = Arrangement.spacedBy(2.dp),
++        // 你的消息靠右，这一排也跟着靠右；AI 的靠左
++        horizontalArrangement = if (message.role == MessageRole.USER) {
++            Arrangement.spacedBy(2.dp, Alignment.End)
++        } else {
++            Arrangement.spacedBy(2.dp, Alignment.Start)
++        },
      ) {
          val actionIconColor = MaterialTheme.colorScheme.onSurfaceVariant
  
@@ -7549,7 +7554,7 @@ index 20f0c33..08f74ff 100644
      }
  
      // Translation dialog
-@@ -254,7 +248,15 @@ fun ChatMessageActionsSheet(
+@@ -254,7 +253,15 @@ fun ChatMessageActionsSheet(
      isFavorite: Boolean = false,
      onToggleFavorite: (() -> Unit)? = null,
      onWebViewPreview: () -> Unit,
@@ -7566,7 +7571,7 @@ index 20f0c33..08f74ff 100644
  ) {
      ModalBottomSheet(
          onDismissRequest = onDismissRequest,
-@@ -263,83 +265,128 @@ fun ChatMessageActionsSheet(
+@@ -263,83 +270,128 @@ fun ChatMessageActionsSheet(
          Column(
              modifier = Modifier
                  .fillMaxWidth()
@@ -7730,7 +7735,7 @@ index 20f0c33..08f74ff 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Edit01,
-@@ -348,7 +395,7 @@ fun ChatMessageActionsSheet(
+@@ -348,7 +400,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.edit),
@@ -7739,7 +7744,7 @@ index 20f0c33..08f74ff 100644
                      )
                  }
              }
-@@ -360,13 +407,15 @@ fun ChatMessageActionsSheet(
+@@ -360,13 +412,15 @@ fun ChatMessageActionsSheet(
                      onShare()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7756,7 +7761,7 @@ index 20f0c33..08f74ff 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Share04,
-@@ -375,7 +424,7 @@ fun ChatMessageActionsSheet(
+@@ -375,7 +429,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.share),
@@ -7765,7 +7770,7 @@ index 20f0c33..08f74ff 100644
                      )
                  }
              }
-@@ -387,13 +436,15 @@ fun ChatMessageActionsSheet(
+@@ -387,13 +441,15 @@ fun ChatMessageActionsSheet(
                      onFork()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7782,7 +7787,7 @@ index 20f0c33..08f74ff 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.GitFork,
-@@ -402,7 +453,7 @@ fun ChatMessageActionsSheet(
+@@ -402,7 +458,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.create_fork),
@@ -7791,7 +7796,7 @@ index 20f0c33..08f74ff 100644
                      )
                  }
              }
-@@ -414,25 +465,60 @@ fun ChatMessageActionsSheet(
+@@ -414,25 +470,60 @@ fun ChatMessageActionsSheet(
                          onToggleFavorite()
                      },
                      shape = MaterialTheme.shapes.medium,
@@ -7855,7 +7860,7 @@ index 20f0c33..08f74ff 100644
                          )
                      }
                  }
-@@ -445,6 +531,7 @@ fun ChatMessageActionsSheet(
+@@ -445,6 +536,7 @@ fun ChatMessageActionsSheet(
                      onDelete()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -7863,7 +7868,7 @@ index 20f0c33..08f74ff 100644
                  colors = CardDefaults.cardColors(
                      containerColor = MaterialTheme.colorScheme.errorContainer
                  )
-@@ -453,8 +540,9 @@ fun ChatMessageActionsSheet(
+@@ -453,8 +545,9 @@ fun ChatMessageActionsSheet(
                      verticalAlignment = Alignment.CenterVertically,
                      horizontalArrangement = Arrangement.spacedBy(16.dp),
                      modifier = Modifier
@@ -7874,7 +7879,7 @@ index 20f0c33..08f74ff 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Delete01,
-@@ -463,7 +551,7 @@ fun ChatMessageActionsSheet(
+@@ -463,7 +556,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.delete),
@@ -7884,7 +7889,7 @@ index 20f0c33..08f74ff 100644
                  }
              }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
-index b66320e..5985445 100644
+index b66320e..972bd35 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageAvatar.kt
 @@ -1,13 +1,17 @@
@@ -7923,7 +7928,7 @@ index b66320e..5985445 100644
  
  @Composable
  fun ChatMessageUserAvatar(
-@@ -31,19 +46,28 @@ fun ChatMessageUserAvatar(
+@@ -31,19 +46,26 @@ fun ChatMessageUserAvatar(
  ) {
      val settings = LocalSettings.current
      if (message.role == MessageRole.USER && !message.parts.isEmptyUIMessage() && settings.displaySetting.showUserAvatar) {
@@ -7940,10 +7945,8 @@ index b66320e..5985445 100644
 -                style = MaterialTheme.typography.labelLargeEmphasized,
 -                maxLines = 1,
 -            )
-+            Row(
-+                verticalAlignment = Alignment.CenterVertically,
-+                horizontalArrangement = Arrangement.spacedBy(7.dp),
-+            ) {
++            // 名字一行、时间在下面一行，靠右
++            Column(horizontalAlignment = Alignment.End) {
 +                Text(
 +                    text = nickname.ifEmpty { stringResource(R.string.user_default_name) },
 +                    style = MaterialTheme.typography.labelLargeEmphasized,
@@ -7959,7 +7962,7 @@ index b66320e..5985445 100644
                  value = avatar,
                  loading = false,
              )
-@@ -63,8 +87,10 @@ fun ChatMessageAssistantAvatar(
+@@ -63,8 +85,10 @@ fun ChatMessageAssistantAvatar(
      val showIcon = settings.displaySetting.showModelIcon
      val useAssistantAvatar = assistant?.useAssistantAvatar == true
      if (message.role == MessageRole.ASSISTANT && (model != null || useAssistantAvatar)) {
@@ -7971,7 +7974,7 @@ index b66320e..5985445 100644
              verticalAlignment = Alignment.CenterVertically,
              modifier = modifier
          ) {
-@@ -72,47 +98,84 @@ fun ChatMessageAssistantAvatar(
+@@ -72,47 +96,76 @@ fun ChatMessageAssistantAvatar(
                  if (showIcon) {
                      UIAvatar(
                          name = assistant.name,
@@ -8003,45 +8006,35 @@ index b66320e..5985445 100644
                          loading = loading
                      )
                  }
-+            }
-+            Column(modifier = Modifier.weight(1f, fill = false)) {
-                 Row(
+-                Row(
 -                    modifier = Modifier.weight(1f),
-                     verticalAlignment = Alignment.CenterVertically,
+-                    verticalAlignment = Alignment.CenterVertically,
 -                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                 ) {
--                    if (settings.displaySetting.showModelName) {
--                        Text(
--                            text = model.displayName,
--                            style = MaterialTheme.typography.labelLargeEmphasized,
+-                ) {
++            }
++            // 名字一行、时间在下面一行，靠左
++            Column(modifier = Modifier.weight(1f, fill = false)) {
++                if (useAssistantAvatar) {
++                    if (settings.displaySetting.showModelName) {
++                        Text(
++                            text = assistant.name.ifEmpty { stringResource(R.string.assistant_page_default_assistant) },
++                            style = MaterialTheme.typography.labelLargeEmphasized,
++                            maxLines = 1,
++                            overflow = TextOverflow.Ellipsis,
++                        )
++                    }
++                } else if (model != null) {
+                     if (settings.displaySetting.showModelName) {
+                         Text(
+                             text = model.displayName,
+                             style = MaterialTheme.typography.labelLargeEmphasized,
 -                            maxLines = 2,
--                            overflow = TextOverflow.Ellipsis,
--                        )
-+                    if (useAssistantAvatar) {
-+                        if (settings.displaySetting.showModelName) {
-+                            Text(
-+                                text = assistant.name.ifEmpty { stringResource(R.string.assistant_page_default_assistant) },
-+                                style = MaterialTheme.typography.labelLargeEmphasized,
-+                                maxLines = 1,
-+                                overflow = TextOverflow.Ellipsis,
-+                                modifier = Modifier.weight(1f, fill = false),
-+                            )
-+                        }
-+                    } else if (model != null) {
-+                        if (settings.displaySetting.showModelName) {
-+                            Text(
-+                                text = model.displayName,
-+                                style = MaterialTheme.typography.labelLargeEmphasized,
-+                                maxLines = 1,
-+                                overflow = TextOverflow.Ellipsis,
-+                                modifier = Modifier.weight(1f, fill = false),
-+                            )
-+                        }
++                            maxLines = 1,
+                             overflow = TextOverflow.Ellipsis,
+                         )
                      }
-+                    // 时间跟名字并排在同一行
-+                    ChatMessageHeaderTime(message = message)
                  }
++                ChatMessageHeaderTime(message = message)
              }
          }
      }
@@ -8061,9 +8054,8 @@ index b66320e..5985445 100644
 +    modifier: Modifier = Modifier,
 +) {
 +    val settings = LocalSettings.current.displaySetting
-+    if (!settings.showDateTimeInMessage || !settings.messageTimeUnderName) {
-+        return
-+    }
++    // 二号不要那个开关：消息头上就一直显示时间（气泡时代的样子）
++
 +    val timeText = remember(message.createdAt) {
 +        message.createdAt.toJavaLocalDateTime().toMessageTimeFullString()
 +    }
