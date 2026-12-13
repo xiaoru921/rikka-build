@@ -3107,10 +3107,10 @@ index d2f2753..4a1eeae 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..f908a5f
+index 0000000..741ecce
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,294 @@
+@@ -0,0 +1,299 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -3124,8 +3124,10 @@ index 0000000..f908a5f
 +import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.launch
++import kotlinx.datetime.Clock
 +import kotlinx.datetime.TimeZone
 +import kotlinx.datetime.toInstant
++import kotlinx.datetime.toLocalDateTime
 +import kotlinx.serialization.Serializable
 +import me.rerere.ai.core.MessageRole
 +import me.rerere.ai.provider.ProviderManager
@@ -3324,6 +3326,9 @@ index 0000000..f908a5f
 +        val newNode = UIMessage(
 +            role = MessageRole.ASSISTANT,
 +            parts = listOf(UIMessagePart.Text(text)),
++            // 填上模型：聊天页靠这个反查 model，没有它就不画头像和名字
++            modelId = model.id,
++            finishedAt = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
 +        ).toMessageNode()
 +        val updated = target.copy(messageNodes = target.messageNodes + newNode)
 +        runCatching {
@@ -20612,10 +20617,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..14fc297
+index 0000000..ff958b6
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,268 @@
+@@ -0,0 +1,391 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -20647,6 +20652,7 @@ index 0000000..14fc297
 +import androidx.compose.ui.input.nestedscroll.nestedScroll
 +import androidx.compose.ui.unit.dp
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 +import me.rerere.rikkahub.ui.components.nav.BackButton
 +import me.rerere.rikkahub.ui.components.ui.CardGroup
 +import me.rerere.rikkahub.ui.theme.CustomColors
@@ -20662,6 +20668,7 @@ index 0000000..14fc297
 +@Composable
 +fun SettingProactivePage(vm: SettingVM = koinViewModel()) {
 +    val runner: me.rerere.rikkahub.data.service.ProactiveMessageRunner = koinInject()
++    val conversationRepository: me.rerere.rikkahub.data.repository.ConversationRepository = koinInject()
 +    val settings by vm.settings.collectAsStateWithLifecycle()
 +    var setting by remember(settings) { mutableStateOf(settings.proactiveMessageSetting) }
 +
@@ -20671,6 +20678,10 @@ index 0000000..14fc297
 +        vm.updateSettings(settings.copy(proactiveMessageSetting = normalized))
 +    }
 +
++    var pickingAssistant by remember { mutableStateOf(false) }
++    var pickingConversation by remember { mutableStateOf(false) }
++    var conversationList by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
++    var conversationLabel by remember { mutableStateOf<String?>(null) }
 +    var testing by remember { mutableStateOf(false) }
 +    var testResult by remember { mutableStateOf<String?>(null) }
 +    val scope = rememberCoroutineScope()
@@ -20696,6 +20707,93 @@ index 0000000..14fc297
 +            testResult = runCatching { runner.tick() ?: "" }
 +                .getOrElse { "失败：${it.message}" }
 +        }
++    }
++
++    if (pickingAssistant) {
++        AlertDialog(
++            onDismissRequest = { pickingAssistant = false },
++            title = { Text("绑定哪个助手") },
++            text = {
++                Column {
++                    Text(
++                        "不选就用当前助手。",
++                        style = MaterialTheme.typography.bodySmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    )
++                    TextButton(
++                        onClick = {
++                            update(setting.copy(assistantId = ""))
++                            pickingAssistant = false
++                        },
++                    ) { Text("不绑定（用当前助手）") }
++                    settings.assistants.forEach { a ->
++                        TextButton(
++                            onClick = {
++                                update(setting.copy(assistantId = a.id.toString()))
++                                pickingAssistant = false
++                            },
++                        ) {
++                            Text(a.name.ifBlank { "未命名" })
++                        }
++                    }
++                }
++            },
++            confirmButton = {
++                TextButton(onClick = { pickingAssistant = false }) { Text("取消") }
++            },
++        )
++    }
++
++    if (pickingConversation) {
++        LaunchedEffect(Unit) {
++            val assistantId = setting.assistantId
++                .takeIf { it.isNotBlank() }
++                ?.let { runCatching { kotlin.uuid.Uuid.parse(it) }.getOrNull() }
++                ?: settings.getCurrentAssistant().id
++            conversationList = runCatching {
++                conversationRepository.getRecentConversations(assistantId, limit = 20)
++                    .map { it.id.toString() to (it.title.ifBlank { "未命名对话" }) }
++            }.getOrDefault(emptyList())
++        }
++        AlertDialog(
++            onDismissRequest = { pickingConversation = false },
++            title = { Text("绑定哪个对话") },
++            text = {
++                Column {
++                    Text(
++                        "不选就用这个助手最近的一条。",
++                        style = MaterialTheme.typography.bodySmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    )
++                    TextButton(
++                        onClick = {
++                            update(setting.copy(conversationId = ""))
++                            conversationLabel = null
++                            pickingConversation = false
++                        },
++                    ) { Text("不绑定（用最近一条）") }
++                    if (conversationList.isEmpty()) {
++                        Text(
++                            "这个助手还没有对话。",
++                            style = MaterialTheme.typography.bodySmall,
++                            modifier = Modifier.padding(vertical = 8.dp),
++                        )
++                    }
++                    conversationList.forEach { (id, title) ->
++                        TextButton(
++                            onClick = {
++                                update(setting.copy(conversationId = id))
++                                conversationLabel = title
++                                pickingConversation = false
++                            },
++                        ) { Text(title) }
++                    }
++                }
++            },
++            confirmButton = {
++                TextButton(onClick = { pickingConversation = false }) { Text("取消") }
++            },
++        )
 +    }
 +
 +    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -20777,6 +20875,36 @@ index 0000000..14fc297
 +                                )
 +                                Text("${setting.maxIntervalMinutes} 分")
 +                            }
++                        },
++                    )
++                }
++            }
++
++            item {
++                CardGroup(
++                    modifier = Modifier.padding(horizontal = 8.dp),
++                    title = { Text("绑定") },
++                ) {
++                    item(
++                        headlineContent = { Text("对话") },
++                        supportingContent = {
++                            Text(conversationLabel ?: "这个助手最近的一条（自动）")
++                        },
++                        trailingContent = {
++                            TextButton(onClick = { pickingConversation = true }) { Text("选择") }
++                        },
++                    )
++                    item(
++                        headlineContent = { Text("助手") },
++                        supportingContent = {
++                            val name = settings.assistants
++                                .firstOrNull { it.id.toString() == setting.assistantId }
++                                ?.name
++                                ?.ifBlank { "未命名" }
++                            Text(name ?: "当前助手（自动）")
++                        },
++                        trailingContent = {
++                            TextButton(onClick = { pickingAssistant = true }) { Text("选择") }
 +                        },
 +                    )
 +                }
