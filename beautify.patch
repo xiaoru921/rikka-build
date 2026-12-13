@@ -12836,7 +12836,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..7af81bc 100644
+index 6f7f137..fd91587 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -12928,7 +12928,7 @@ index 6f7f137..7af81bc 100644
              itemsIndexed(
                  items = conversation.messageNodes,
                  key = { index, item -> item.id },
-@@ -329,42 +350,54 @@ private fun ChatListNormal(
+@@ -329,42 +350,55 @@ private fun ChatListNormal(
                          selectedKeys = selectedItems,
                          enabled = selecting,
                      ) {
@@ -12968,8 +12968,9 @@ index 6f7f137..7af81bc 100644
 -                            onToolAnswer = onToolAnswer,
 -                            lastMessage = index == lastMessageIndex,
 -                        )
-+                        // 把 haze 背景源传给气泡：气泡实时模糊默认关闭，开着才真的用
-+                        CompositionLocalProvider(LocalChatHazeState provides hazeState) {
++                        // 气泡的 haze 源由外层 ChatPage 统一提供（只装聊天壁纸，
++                        // 不含消息列表自己），这里不再覆盖，否则又会退回"糊自己"。
++                        run {
 +                            ChatMessage(
 +                                node = node,
 +                                onUpdateNode = onUpdateMessage,
@@ -13019,7 +13020,7 @@ index 6f7f137..7af81bc 100644
                      }
                  }
              }
-@@ -603,6 +636,9 @@ private fun ChatListPreview(
+@@ -603,6 +637,9 @@ private fun ChatListPreview(
      onJumpToMessage: (Int) -> Unit
  ) {
      var searchQuery by remember { mutableStateOf("") }
@@ -13029,7 +13030,7 @@ index 6f7f137..7af81bc 100644
  
      // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
      val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-@@ -617,8 +653,9 @@ private fun ChatListPreview(
+@@ -617,8 +654,9 @@ private fun ChatListPreview(
      Column(
          modifier = Modifier
              .padding(top = innerPadding.calculateTopPadding())
@@ -13041,7 +13042,7 @@ index 6f7f137..7af81bc 100644
      ) {
          // 搜索框
          OutlinedTextField(
-@@ -673,9 +710,19 @@ private fun ChatListPreview(
+@@ -673,9 +711,19 @@ private fun ChatListPreview(
                          ),
                      horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                  ) {
@@ -13062,7 +13063,7 @@ index 6f7f137..7af81bc 100644
                      ) {
                          Row(
                              modifier = Modifier
-@@ -846,4 +893,4 @@ private fun BoxScope.MessageJumper(
+@@ -846,4 +894,4 @@ private fun BoxScope.MessageJumper(
              }
          }
      }
@@ -13070,7 +13071,7 @@ index 6f7f137..7af81bc 100644
 +}
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-index 5460f45..c1b8fa4 100644
+index 5460f45..99c7c0c 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 @@ -2,9 +2,11 @@ package me.rerere.rikkahub.ui.pages.chat
@@ -13085,7 +13086,7 @@ index 5460f45..c1b8fa4 100644
  import androidx.compose.foundation.lazy.LazyListState
  import androidx.compose.foundation.lazy.rememberLazyListState
  import androidx.compose.material3.AlertDialog
-@@ -28,6 +30,9 @@ import androidx.compose.material3.TopAppBarDefaults
+@@ -28,7 +30,11 @@ import androidx.compose.material3.TopAppBarDefaults
  import androidx.compose.material3.adaptive.currentWindowDpSize
  import androidx.compose.material3.rememberBottomSheetState
  import androidx.compose.material3.rememberDrawerState
@@ -13093,9 +13094,11 @@ index 5460f45..c1b8fa4 100644
 +import androidx.compose.foundation.layout.Arrangement
 +import androidx.compose.foundation.layout.Row
  import androidx.compose.runtime.Composable
++import androidx.compose.runtime.CompositionLocalProvider
  import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.runtime.getValue
-@@ -37,7 +42,9 @@ import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.mutableStateOf
+@@ -37,7 +43,9 @@ import androidx.compose.runtime.rememberCoroutineScope
  import androidx.compose.runtime.saveable.rememberSaveable
  import androidx.compose.runtime.setValue
  import androidx.compose.ui.Modifier
@@ -13105,7 +13108,7 @@ index 5460f45..c1b8fa4 100644
  import androidx.compose.ui.platform.LocalFocusManager
  import androidx.compose.ui.platform.LocalSoftwareKeyboardController
  import androidx.compose.ui.res.stringResource
-@@ -46,6 +53,7 @@ import androidx.compose.ui.unit.dp
+@@ -46,21 +54,25 @@ import androidx.compose.ui.unit.dp
  import androidx.compose.ui.unit.sp
  import androidx.lifecycle.compose.collectAsStateWithLifecycle
  import com.dokar.sonner.ToastType
@@ -13113,7 +13116,10 @@ index 5460f45..c1b8fa4 100644
  import dev.chrisbanes.haze.hazeSource
  import dev.chrisbanes.haze.rememberHazeState
  import kotlinx.coroutines.Job
-@@ -55,12 +63,14 @@ import me.rerere.ai.provider.BuiltInTools
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.launch
++import me.rerere.rikkahub.ui.context.LocalChatHazeState
+ import me.rerere.ai.provider.BuiltInTools
  import me.rerere.ai.provider.Model
  import me.rerere.ai.provider.ProviderSetting
  import me.rerere.ai.ui.UIMessagePart
@@ -13128,7 +13134,7 @@ index 5460f45..c1b8fa4 100644
  import me.rerere.rikkahub.data.datastore.Settings
  import me.rerere.rikkahub.data.datastore.findProvider
  import me.rerere.rikkahub.data.datastore.getCurrentAssistant
-@@ -72,6 +82,7 @@ import me.rerere.rikkahub.data.model.Conversation
+@@ -72,6 +84,7 @@ import me.rerere.rikkahub.data.model.Conversation
  import me.rerere.rikkahub.data.repository.WorkspaceRepository
  import me.rerere.rikkahub.service.ChatError
  import me.rerere.rikkahub.ui.components.ai.ChatAttachmentPickerActions
@@ -13136,7 +13142,7 @@ index 5460f45..c1b8fa4 100644
  import me.rerere.rikkahub.ui.components.ai.ChatInput
  import me.rerere.rikkahub.ui.components.ai.FilesPicker
  import me.rerere.rikkahub.ui.components.ai.SearchMode
-@@ -175,7 +186,12 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
+@@ -175,7 +188,12 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
  
      val chatListState = rememberLazyListState()
      LaunchedEffect(nodeId, conversation.messageNodes.size) {
@@ -13150,17 +13156,21 @@ index 5460f45..c1b8fa4 100644
              if (nodeId != null) {
                  val index = conversation.messageNodes.indexOfFirst { it.id == nodeId }
                  if (index >= 0) {
-@@ -188,6 +204,9 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
+@@ -188,6 +206,13 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
          }
      }
  
 +    // haze 背景源提到最外层：侧边栏抽屉和聊天内容共用同一个，材质模糊才有画面可采样
 +    val hazeState = rememberHazeState()
++    // 气泡专用的源：只装聊天壁纸。
++    // 原来的 hazeState 把整个 LazyColumn 也当成了 source，气泡从里面取模糊
++    // 等于糊它自己，永远糊不出来。这里单独给一份干净的。
++    val bubbleHazeState = rememberHazeState()
 +
      when {
          isBigScreen -> {
              PermanentNavigationDrawer(
-@@ -196,11 +215,13 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
+@@ -196,11 +221,13 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
                          navController = navController,
                          current = conversation,
                          vm = vm,
@@ -13175,7 +13185,7 @@ index 5460f45..c1b8fa4 100644
                      onStartVoiceMode = startVoiceMode,
                      inputState = inputState,
                      loadingJob = loadingJob,
-@@ -229,11 +250,13 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
+@@ -229,11 +256,13 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
                          navController = navController,
                          current = conversation,
                          vm = vm,
@@ -13190,7 +13200,7 @@ index 5460f45..c1b8fa4 100644
                      onStartVoiceMode = startVoiceMode,
                      inputState = inputState,
                      loadingJob = loadingJob,
-@@ -261,6 +284,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
+@@ -261,6 +290,7 @@ fun ChatPage(id: Uuid, text: String?, files: List<Uri>, nodeId: Uuid? = null) {
  
  @Composable
  private fun ChatPageContent(
@@ -13198,7 +13208,7 @@ index 5460f45..c1b8fa4 100644
      onStartVoiceMode: () -> Unit,
      inputState: ChatInputState,
      loadingJob: Job?,
-@@ -282,9 +306,10 @@ private fun ChatPageContent(
+@@ -282,9 +312,10 @@ private fun ChatPageContent(
      val toaster = LocalToaster.current
      val workspaceRepository: WorkspaceRepository = koinInject()
      var previewMode by rememberSaveable { mutableStateOf(false) }
@@ -13210,7 +13220,7 @@ index 5460f45..c1b8fa4 100644
      val attachmentPickerActions = rememberChatAttachmentPickerActions(
          inputState = inputState,
          setting = setting,
-@@ -307,218 +332,259 @@ private fun ChatPageContent(
+@@ -307,218 +338,265 @@ private fun ChatPageContent(
  
      TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
  
@@ -13243,7 +13253,14 @@ index 5460f45..c1b8fa4 100644
 +            ?: MaterialTheme.colorScheme.background,
          modifier = Modifier.fillMaxSize()
      ) {
-         AssistantBackground(setting = setting, modifier = Modifier.hazeSource(hazeState))
+-        AssistantBackground(setting = setting, modifier = Modifier.hazeSource(hazeState))
++        AssistantBackground(
++            setting = setting,
++            modifier = Modifier
++                .hazeSource(hazeState)
++                .hazeSource(bubbleHazeState)
++        )
++        CompositionLocalProvider(LocalChatHazeState provides bubbleHazeState) {
          Scaffold(
              topBar = {
 -                TopBar(
@@ -13652,7 +13669,7 @@ index 5460f45..c1b8fa4 100644
              )
          }
  
-@@ -531,6 +597,8 @@ private fun ChatPageContent(
+@@ -531,10 +609,13 @@ private fun ChatPageContent(
                  vm = vm,
                  attachmentPickerActions = attachmentPickerActions,
                  onStartVoiceMode = onStartVoiceMode,
@@ -13661,7 +13678,12 @@ index 5460f45..c1b8fa4 100644
                  onDismiss = { showFilesSheet = false },
              )
          }
-@@ -546,6 +614,9 @@ private fun ChatFilesPickerSheet(
+     }
++        }
+ }
+ 
+ @Composable
+@@ -546,6 +627,9 @@ private fun ChatFilesPickerSheet(
      vm: ChatVM,
      attachmentPickerActions: ChatAttachmentPickerActions,
      onStartVoiceMode: () -> Unit,
@@ -13671,7 +13693,7 @@ index 5460f45..c1b8fa4 100644
      onDismiss: () -> Unit,
  ) {
      val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-@@ -593,6 +664,8 @@ private fun ChatFilesPickerSheet(
+@@ -593,6 +677,8 @@ private fun ChatFilesPickerSheet(
                  vm.updateConversation(it)
                  vm.saveConversationAsync()
              },
@@ -13680,7 +13702,7 @@ index 5460f45..c1b8fa4 100644
              showInjectionSheet = showInjectionSheet,
              onShowInjectionSheetChange = { showInjectionSheet = it },
              showCompressDialog = showCompressDialog,
-@@ -622,6 +695,7 @@ private fun ChatFilesPickerSheet(
+@@ -622,6 +708,7 @@ private fun ChatFilesPickerSheet(
  private fun TopBar(
      settings: Settings,
      conversation: Conversation,
@@ -13688,7 +13710,7 @@ index 5460f45..c1b8fa4 100644
      drawerState: DrawerState,
      bigScreen: Boolean,
      previewMode: Boolean,
-@@ -636,6 +710,16 @@ private fun TopBar(
+@@ -636,6 +723,16 @@ private fun TopBar(
      }
  
      TopAppBar(
@@ -13705,7 +13727,7 @@ index 5460f45..c1b8fa4 100644
          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
          navigationIcon = {
              if (!bigScreen) {
-@@ -660,6 +744,8 @@ private fun TopBar(
+@@ -660,6 +757,8 @@ private fun TopBar(
                  },
                  color = Color.Transparent,
              ) {
@@ -13714,7 +13736,7 @@ index 5460f45..c1b8fa4 100644
                  Column {
                      val assistant = settings.getCurrentAssistant()
                      val model = settings.getCurrentChatModel()
-@@ -667,7 +753,7 @@ private fun TopBar(
+@@ -667,7 +766,7 @@ private fun TopBar(
                      Text(
                          text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                          maxLines = 1,
@@ -13723,7 +13745,7 @@ index 5460f45..c1b8fa4 100644
                          overflow = TextOverflow.Ellipsis,
                      )
                      if (model != null && provider != null) {
-@@ -676,9 +762,7 @@ private fun TopBar(
+@@ -676,9 +775,7 @@ private fun TopBar(
                              overflow = TextOverflow.Ellipsis,
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
