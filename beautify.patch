@@ -6561,7 +6561,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..89f209a 100644
+index a18dd69..10c20e1 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,9 +10,11 @@ import androidx.compose.animation.slideOutVertically
@@ -6729,7 +6729,7 @@ index a18dd69..89f209a 100644
      )
      var showActionsSheet by remember { mutableStateOf(false) }
      var showSelectCopySheet by remember { mutableStateOf(false) }
-@@ -133,49 +202,107 @@ fun ChatMessage(
+@@ -133,49 +202,89 @@ fun ChatMessage(
      val colorScheme = MaterialTheme.colorScheme
      Column(
          modifier = modifier.fillMaxWidth(),
@@ -6792,24 +6792,6 @@ index a18dd69..89f209a 100644
 +                            modifier = Modifier.weight(1f)
 +                        )
 +                    }
-+                    // 头部右侧两个小符号：… 和 ✎
-+                    // 原来这些都摊在正文下面一排，现在收进名字这一行，页面干净很多。
-+                    Row(
-+                        verticalAlignment = Alignment.CenterVertically,
-+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-+                    ) {
-+                        IconButton(
-+                            onClick = { showActionsSheet = true },
-+                            modifier = Modifier.size(26.dp),
-+                        ) {
-+                            Icon(
-+                                imageVector = HugeIcons.MoreVertical,
-+                                contentDescription = null,
-+                                modifier = Modifier.size(15.dp),
-+                                tint = LocalContentColor.current.copy(alpha = 0.72f),
-+                            )
-+                        }
-+                    }
 +                }
 +
 +                // 时间已经跟着昵称走了；这里只兜底「完全没有头像/昵称行」的情况
@@ -6871,7 +6853,7 @@ index a18dd69..89f209a 100644
              }
          }
  
-@@ -202,7 +329,9 @@ fun ChatMessage(
+@@ -202,7 +311,9 @@ fun ChatMessage(
                          showActionsSheet = true
                      },
                      onTranslate = onTranslate,
@@ -6882,7 +6864,7 @@ index a18dd69..89f209a 100644
                  )
              }
          }
-@@ -247,7 +376,22 @@ fun ChatMessage(
+@@ -247,7 +358,22 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -6906,7 +6888,7 @@ index a18dd69..89f209a 100644
          )
      }
  
-@@ -261,6 +405,156 @@ fun ChatMessage(
+@@ -261,6 +387,156 @@ fun ChatMessage(
      }
  }
  
@@ -7063,7 +7045,7 @@ index a18dd69..89f209a 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +567,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +549,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -7074,7 +7056,7 @@ index a18dd69..89f209a 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +578,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +560,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7110,7 +7092,7 @@ index a18dd69..89f209a 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -324,7 +650,11 @@ private fun MessagePartsBlock(
+@@ -324,7 +632,11 @@ private fun MessagePartsBlock(
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7123,7 +7105,7 @@ index a18dd69..89f209a 100644
                          ),
                      ) { step ->
                          when (step) {
-@@ -365,52 +695,111 @@ private fun MessagePartsBlock(
+@@ -365,52 +677,111 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7267,7 +7249,7 @@ index a18dd69..89f209a 100644
                                  }
                              }
                          }
-@@ -420,10 +809,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +791,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -15662,7 +15644,7 @@ index 0000000..07a6520
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-index bad86ed..b8d2ddc 100644
+index bad86ed..4cc852c 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 @@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
@@ -15681,7 +15663,7 @@ index bad86ed..b8d2ddc 100644
  import me.rerere.hugeicons.stroke.ServerStack01
  import me.rerere.hugeicons.stroke.Settings03
  import me.rerere.hugeicons.stroke.Share04
-@@ -195,6 +197,26 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
+@@ -195,6 +197,14 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                          supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
                          headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
                      )
@@ -15692,18 +15674,6 @@ index bad86ed..b8d2ddc 100644
 +                        leadingContent = { Icon(HugeIcons.Book01, null) },
 +                        supportingContent = { Text("管理提示词注入和世界书，支持分组收纳") },
 +                        headlineContent = { Text("提示词与世界书") },
-+                    )
-+                    item(
-+                        onClick = { navController.navigate(Screen.SettingExcerpt) },
-+                        leadingContent = { Icon(HugeIcons.QuillWrite01, null) },
-+                        headlineContent = { Text("书摘") },
-+                        supportingContent = { Text("长按消息做成一张卡片图，样式在这里定") },
-+                    )
-+                    item(
-+                        onClick = { navController.navigate(Screen.SettingRegex) },
-+                        leadingContent = { Icon(HugeIcons.Code, null) },
-+                        headlineContent = { Text("正则") },
-+                        supportingContent = { Text("替换消息里的文字，所有助手共用") },
 +                    )
                      item(
                          onClick = { navController.navigate(Screen.Extensions) },
@@ -18037,7 +18007,7 @@ index 0000000..f375e8c
 +        }
 +    }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt
-index c296a24..7c5b3b4 100644
+index c296a24..0d9a6c9 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt
 @@ -18,9 +18,17 @@ import androidx.compose.ui.unit.dp
@@ -18058,7 +18028,7 @@ index c296a24..7c5b3b4 100644
  import me.rerere.rikkahub.R
  import me.rerere.rikkahub.Screen
  import me.rerere.rikkahub.ui.components.nav.BackButton
-@@ -59,12 +67,54 @@ fun SettingPreferencesPage() {
+@@ -59,12 +67,48 @@ fun SettingPreferencesPage() {
                  CardGroup(
                      modifier = Modifier.padding(horizontal = 8.dp),
                  ) {
@@ -18103,12 +18073,6 @@ index c296a24..7c5b3b4 100644
 +                        leadingContent = { Icon(HugeIcons.Text, null) },
 +                        headlineContent = { Text("字体与排版") },
 +                        supportingContent = { Text("字体、字号、行距、字间距") },
-+                    )
-+                    item(
-+                        onClick = { navController.navigate(Screen.SettingPreferencesQuote) },
-+                        leadingContent = { Icon(HugeIcons.TextSelection, null) },
-+                        headlineContent = { Text("对白样式") },
-+                        supportingContent = { Text("引号内文字的颜色、底色和下划线") },
 +                    )
                      item(
                          onClick = { navController.navigate(Screen.SettingPreferencesNotification) },
