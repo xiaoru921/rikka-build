@@ -6601,7 +6601,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..588f9ba 100644
+index a18dd69..2b16be2 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,16 @@ import androidx.compose.animation.fadeIn
@@ -7229,7 +7229,7 @@ index a18dd69..588f9ba 100644
 +                                        fontSize = (cur.value + reasonFontSize).coerceIn(6f, 40f).sp
 +                                    )
 +                                } else if (reasonFontSize != 0) {
-+                                    base.copy(fontSize = (14 + reasonFontSize).coerceIn(6f, 40f).sp)
++                                    base.copy(fontSize = (14f + reasonFontSize).coerceIn(6f, 40f).sp)
 +                                } else {
 +                                    base
 +                                }
