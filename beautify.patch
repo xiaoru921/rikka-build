@@ -16252,10 +16252,10 @@ index bad86ed..4cc852c 100644
                          leadingContent = { Icon(HugeIcons.Package, null) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt
 new file mode 100644
-index 0000000..a96c05b
+index 0000000..a348fce
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,159 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -16267,6 +16267,7 @@ index 0000000..a96c05b
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.lazy.LazyColumn
 +import androidx.compose.material3.LargeFlexibleTopAppBar
++import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.Scaffold
 +import androidx.compose.material3.Slider
 +import androidx.compose.material3.Text
@@ -16274,6 +16275,7 @@ index 0000000..a96c05b
 +import androidx.compose.material3.TopAppBarDefaults
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
 +import androidx.compose.runtime.setValue
@@ -16307,19 +16309,8 @@ index 0000000..a96c05b
 +
 +    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 +
++    // 气泡和思维链的透明度已经并进下面的「气泡」那一块，这里只留跟气泡无关的侧边栏
 +    val alphaFields = listOf(
-+        AlphaField(
-+            title = "聊天气泡不透明度",
-+            description = "只影响气泡底色，文字不跟着变淡",
-+            value = displaySetting.bubbleOpacity,
-+            onUpdate = { updateDisplaySetting(displaySetting.copy(bubbleOpacity = it)) },
-+        ),
-+        AlphaField(
-+            title = "思维链透明度",
-+            description = "思维链卡片的底色透明度",
-+            value = displaySetting.reasoningAlpha,
-+            onUpdate = { updateDisplaySetting(displaySetting.copy(reasoningAlpha = it)) },
-+        ),
 +        AlphaField(
 +            title = "侧边栏元素透明度",
 +            description = "侧边栏内所有元素整体的透明度",
@@ -16328,10 +16319,13 @@ index 0000000..a96c05b
 +        ),
 +    )
 +
++    // 气泡预览里当前在调谁的样式：0 = 用户，1 = 助手
++    var bubbleRole by remember { mutableIntStateOf(1) }
++
 +    Scaffold(
 +        topBar = {
 +            LargeFlexibleTopAppBar(
-+                title = { Text("透明度设置") },
++                title = { Text("气泡与透明度") },
 +                navigationIcon = {
 +                    BackButton()
 +                },
@@ -16381,6 +16375,31 @@ index 0000000..a96c05b
 +                            },
 +                        )
 +                    }
++                }
++            }
++
++            // 气泡预览 + 用户/助手切换
++            item {
++                BubblePreviewCard(
++                    settings = settings,
++                    display = displaySetting,
++                    role = bubbleRole,
++                    onRoleChange = { bubbleRole = it },
++                )
++            }
++
++            // 气泡设置（背景 / 边框 / 文字 / 圆角 / 分段 / 思维链）
++            item {
++                CardGroup(
++                    modifier = Modifier.padding(horizontal = 8.dp),
++                    title = { Text("气泡") },
++                ) {
++                    bubbleStyleItems(
++                        settings = settings,
++                        display = displaySetting,
++                        role = bubbleRole,
++                        onUpdate = { updateDisplaySetting(it) },
++                    )
 +                }
 +            }
 +        }
@@ -17656,10 +17675,10 @@ index 0000000..0c415de
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
 new file mode 100644
-index 0000000..64d616b
+index 0000000..65d36c6
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
-@@ -0,0 +1,596 @@
+@@ -0,0 +1,569 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import android.content.Context
@@ -17748,9 +17767,6 @@ index 0000000..64d616b
 +
 +    // 全屏编辑页背景色的取色盘开关（只在「不跟随聊天背景」时才有入口）
 +    var showFullScreenEditorBgColorPicker by remember { mutableStateOf(false) }
-+
-+    // 气泡预览里当前在调谁的样式：0 = 用户，1 = 助手
-+    var bubbleRole by remember { mutableIntStateOf(1) }
 +
 +    // 一次只拉一个系统相册，用 pendingSlot 记住这次是给哪一项选的
 +    var pendingSlot by remember { mutableStateOf<ImageSlot?>(null) }
@@ -18051,30 +18067,6 @@ index 0000000..64d616b
 +                            },
 +                        )
 +                    }
-+                }
-+            }
-+
-+            // 气泡预览 + 用户/助手切换
-+            item {
-+                BubblePreviewCard(
-+                    settings = settings,
-+                    display = displaySetting,
-+                    role = bubbleRole,
-+                    onRoleChange = { bubbleRole = it },
-+                )
-+            }
-+
-+            item {
-+                CardGroup(
-+                    modifier = Modifier.padding(horizontal = 8.dp),
-+                    title = { Text("气泡") },
-+                ) {
-+                    bubbleStyleItems(
-+                        settings = settings,
-+                        display = displaySetting,
-+                        role = bubbleRole,
-+                        onUpdate = { updateDisplaySetting(it) },
-+                    )
 +                }
 +            }
 +
@@ -18529,7 +18521,7 @@ index 0000000..a9b4c53
 +        }
 +    }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt
-index c296a24..0d9a6c9 100644
+index c296a24..1bdb23a 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesPage.kt
 @@ -18,9 +18,17 @@ import androidx.compose.ui.unit.dp
@@ -18575,8 +18567,8 @@ index c296a24..0d9a6c9 100644
 +                    item(
 +                        onClick = { navController.navigate(Screen.SettingPreferencesAlpha) },
 +                        leadingContent = { Icon(HugeIcons.Eye, null) },
-+                        headlineContent = { Text("透明度设置") },
-+                        supportingContent = { Text("气泡、思维链、侧边栏透明度") },
++                        headlineContent = { Text("气泡与透明度") },
++                        supportingContent = { Text("气泡样式、思维链、侧边栏透明度") },
 +                    )
 +                    item(
 +                        onClick = { navController.navigate(Screen.SettingPreferencesImages) },
@@ -19466,7 +19458,7 @@ index 0000000..ff4ccb4
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt
-index 2ee9d11..dcd4680 100644
+index 2ee9d11..cd89694 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesUIPage.kt
 @@ -1,104 +1,71 @@
@@ -19596,17 +19588,20 @@ index 2ee9d11..dcd4680 100644
  
      val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
  
-@@ -123,6 +90,192 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
+@@ -123,37 +90,211 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
              contentPadding = contentPadding + PaddingValues(8.dp),
              verticalArrangement = Arrangement.spacedBy(16.dp)
          ) {
 +            // 输入框：提示语 / 高度 / 透明度 / 文字颜色（附件面板不受影响）
-+            item {
-+                CardGroup(
-+                    modifier = Modifier.padding(horizontal = 8.dp),
+             item {
+                 CardGroup(
+                     modifier = Modifier.padding(horizontal = 8.dp),
+-                    title = { Text(stringResource(R.string.setting_page_message_display_settings)) },
 +                    title = { Text("输入框") },
-+                ) {
-+                    item(
+                 ) {
+                     item(
+-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_title)) },
+-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_desc)) },
 +                        headlineContent = { Text("输入框提示语") },
 +                        supportingContent = {
 +                            Text(
@@ -19617,7 +19612,11 @@ index 2ee9d11..dcd4680 100644
 +                                }
 +                            )
 +                        },
-+                        trailingContent = {
+                         trailingContent = {
+-                            Switch(
+-                                checked = displaySetting.showUserAvatar,
+-                                onCheckedChange = {
+-                                    updateDisplaySetting(displaySetting.copy(showUserAvatar = it))
 +                            Row(verticalAlignment = Alignment.CenterVertically) {
 +                                TextButton(
 +                                    onClick = {
@@ -19626,7 +19625,7 @@ index 2ee9d11..dcd4680 100644
 +                                    }
 +                                ) {
 +                                    Text("修改")
-+                                }
+                                 }
 +                                TextButton(
 +                                    onClick = {
 +                                        updateDisplaySetting(displaySetting.copy(chatInputHint = ""))
@@ -19738,11 +19737,13 @@ index 2ee9d11..dcd4680 100644
 +                                        displaySetting.chatInputTextColor?.let { Color(it) }
 +                                            ?: MaterialTheme.colorScheme.onSurface
 +                                    ),
-+                            )
-+                        },
-+                    )
+                             )
+                         },
+                     )
 +                    // 提示语不透明度：只影响「还没打字时显示的那句灰字」
-+                    item(
+                     item(
+-                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_title)) },
+-                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_desc)) },
 +                        headlineContent = { Text("提示语不透明度") },
 +                        supportingContent = {
 +                            Column {
@@ -19786,35 +19787,54 @@ index 2ee9d11..dcd4680 100644
 +            }
 +
 +
-             item {
-                 CardGroup(
-                     modifier = Modifier.padding(horizontal = 8.dp),
-@@ -140,6 +293,40 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
++            item {
++                CardGroup(
++                    modifier = Modifier.padding(horizontal = 8.dp),
++                    title = { Text(stringResource(R.string.setting_page_message_display_settings)) },
++                ) {
++                    item(
++                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_title)) },
++                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_user_avatar_desc)) },
+                         trailingContent = {
+                             Switch(
+-                                checked = displaySetting.showAssistantBubble,
++                                checked = displaySetting.showUserAvatar,
+                                 onCheckedChange = {
+-                                    updateDisplaySetting(displaySetting.copy(showAssistantBubble = it))
++                                    updateDisplaySetting(displaySetting.copy(showUserAvatar = it))
+                                 }
                              )
                          },
                      )
-+                    item(
+                     item(
+-                        headlineContent = { Text(stringResource(R.string.setting_display_page_bubble_opacity_title)) },
 +                        headlineContent = { Text("头像大小") },
-+                        supportingContent = {
-+                            Row(
-+                                modifier = Modifier.fillMaxWidth(),
-+                                verticalAlignment = Alignment.CenterVertically,
-+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-+                            ) {
-+                                Slider(
+                         supportingContent = {
+                             Row(
+                                 modifier = Modifier.fillMaxWidth(),
+@@ -161,17 +302,42 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
+                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                             ) {
+                                 Slider(
+-                                    value = displaySetting.bubbleOpacity,
 +                                    value = (if (displaySetting.avatarSize > 0) displaySetting.avatarSize else 28).toFloat(),
-+                                    onValueChange = {
+                                     onValueChange = {
+-                                        updateDisplaySetting(displaySetting.copy(bubbleOpacity = it))
 +                                        updateDisplaySetting(displaySetting.copy(avatarSize = it.roundToInt()))
-+                                    },
+                                     },
+-                                    valueRange = 0.1f..1.0f,
+-                                    steps = 8,
 +                                    valueRange = 24f..72f,
 +                                    steps = 47,
-+                                    modifier = Modifier.weight(1f)
-+                                )
+                                     modifier = Modifier.weight(1f)
+                                 )
+-                                Text(text = "${(displaySetting.bubbleOpacity * 100).roundToInt()}%")
 +                                Text(
 +                                    text = if (displaySetting.avatarSize > 0) "${displaySetting.avatarSize} dp" else "默认",
 +                                    style = MaterialTheme.typography.labelMedium,
 +                                )
-+                            }
+                             }
+-                        }
 +                        },
 +                        trailingContent = {
 +                            TextButton(
@@ -19827,10 +19847,21 @@ index 2ee9d11..dcd4680 100644
 +                            }
 +                        },
 +                    )
++                    item(
++                        headlineContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_title)) },
++                        supportingContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_desc)) },
++                        trailingContent = {
++                            Switch(
++                                checked = displaySetting.showAssistantBubble,
++                                onCheckedChange = {
++                                    updateDisplaySetting(displaySetting.copy(showAssistantBubble = it))
++                                }
++                            )
++                        },
+                     )
                      item(
-                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_title)) },
-                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_assistant_bubble_desc)) },
-@@ -209,6 +396,30 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
+                         headlineContent = { Text(stringResource(R.string.setting_display_page_chat_list_model_icon_title)) },
+@@ -209,6 +375,30 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                              )
                          },
                      )
@@ -19861,7 +19892,7 @@ index 2ee9d11..dcd4680 100644
                      item(
                          headlineContent = { Text(stringResource(R.string.setting_display_page_show_token_usage_title)) },
                          supportingContent = { Text(stringResource(R.string.setting_display_page_show_token_usage_desc)) },
-@@ -257,110 +468,6 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
+@@ -257,110 +447,6 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
                              )
                          },
                      )
@@ -19972,7 +20003,7 @@ index 2ee9d11..dcd4680 100644
                  }
              }
  
-@@ -409,103 +516,65 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
+@@ -409,103 +495,65 @@ fun SettingPreferencesUIPage(vm: SettingVM = koinViewModel()) {
              }
          }
      }
@@ -19988,7 +20019,7 @@ index 2ee9d11..dcd4680 100644
 -)
 -
 -private val CustomFontExtensionsUI = setOf("ttf", "otf", "ttc")
- 
+-
 -private data class ImportedChatFontUI(
 -    val relativePath: String,
 -    val displayName: String,
@@ -20051,7 +20082,7 @@ index 2ee9d11..dcd4680 100644
 -    val backups = existingFiles.map { file ->
 -        file to File(fontDir, "previous_${file.name}").also { it.delete() }
 -    }
--
+ 
 -    try {
 -        backups.forEach { (file, backup) ->
 -            check(file.renameTo(backup)) { "Unable to prepare existing font for replacement" }
