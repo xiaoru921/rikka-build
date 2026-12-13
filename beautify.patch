@@ -6601,16 +6601,17 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..4bc325a 100644
+index a18dd69..b940895 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-@@ -7,12 +7,16 @@ import androidx.compose.animation.fadeIn
+@@ -7,12 +7,17 @@ import androidx.compose.animation.fadeIn
  import androidx.compose.animation.fadeOut
  import androidx.compose.animation.slideInVertically
  import androidx.compose.animation.slideOutVertically
 +import androidx.compose.foundation.BorderStroke
 +import androidx.compose.foundation.border
  import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
  import androidx.compose.foundation.layout.Arrangement
  import androidx.compose.foundation.layout.Box
 +import androidx.compose.foundation.layout.BoxScope
@@ -6621,7 +6622,7 @@ index a18dd69..4bc325a 100644
  import androidx.compose.foundation.layout.height
  import androidx.compose.foundation.layout.padding
  import androidx.compose.foundation.layout.size
-@@ -21,13 +25,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
+@@ -21,13 +26,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
  import androidx.compose.foundation.text.selection.SelectionContainer
  import androidx.compose.material3.CardDefaults
  import androidx.compose.material3.Icon
@@ -6639,7 +6640,7 @@ index a18dd69..4bc325a 100644
  import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.runtime.getValue
  import androidx.compose.runtime.key
-@@ -37,11 +45,14 @@ import androidx.compose.runtime.rememberUpdatedState
+@@ -37,11 +46,14 @@ import androidx.compose.runtime.rememberUpdatedState
  import androidx.compose.runtime.setValue
  import androidx.compose.runtime.snapshotFlow
  import androidx.compose.ui.Alignment
@@ -6654,7 +6655,7 @@ index a18dd69..4bc325a 100644
  import androidx.compose.ui.hapticfeedback.HapticFeedbackType
  import androidx.compose.ui.platform.LocalContext
  import androidx.compose.ui.platform.LocalHapticFeedback
-@@ -51,13 +62,19 @@ import androidx.compose.ui.text.LinkAnnotation
+@@ -51,13 +63,19 @@ import androidx.compose.ui.text.LinkAnnotation
  import androidx.compose.ui.text.buildAnnotatedString
  import androidx.compose.ui.text.style.TextOverflow
  import androidx.compose.ui.text.withLink
@@ -6674,7 +6675,7 @@ index a18dd69..4bc325a 100644
  import kotlinx.coroutines.FlowPreview
  import kotlinx.coroutines.flow.debounce
  import kotlinx.serialization.json.jsonArray
-@@ -73,13 +90,23 @@ import me.rerere.hugeicons.HugeIcons
+@@ -73,13 +91,23 @@ import me.rerere.hugeicons.HugeIcons
  import me.rerere.hugeicons.stroke.File02
  import me.rerere.hugeicons.stroke.MusicNote03
  import me.rerere.hugeicons.stroke.Video01
@@ -6698,7 +6699,7 @@ index a18dd69..4bc325a 100644
  import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
  import me.rerere.rikkahub.ui.components.richtext.buildMarkdownPreviewHtml
  import me.rerere.rikkahub.ui.components.webview.WebViewContentCache
-@@ -89,17 +116,32 @@ import me.rerere.rikkahub.ui.context.LocalNavController
+@@ -89,17 +117,32 @@ import me.rerere.rikkahub.ui.context.LocalNavController
  import me.rerere.rikkahub.ui.modifier.shimmer
  import me.rerere.rikkahub.ui.context.LocalSettings
  import me.rerere.rikkahub.ui.theme.LocalChatFontFamily
@@ -6731,7 +6732,7 @@ index a18dd69..4bc325a 100644
      modifier: Modifier = Modifier,
      loading: Boolean = false,
      model: Model? = null,
-@@ -117,14 +159,48 @@ fun ChatMessage(
+@@ -117,14 +160,48 @@ fun ChatMessage(
      onClearTranslation: (UIMessage) -> Unit = {},
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
@@ -6784,7 +6785,7 @@ index a18dd69..4bc325a 100644
      )
      var showActionsSheet by remember { mutableStateOf(false) }
      var showSelectCopySheet by remember { mutableStateOf(false) }
-@@ -133,49 +209,89 @@ fun ChatMessage(
+@@ -133,49 +210,89 @@ fun ChatMessage(
      val colorScheme = MaterialTheme.colorScheme
      Column(
          modifier = modifier.fillMaxWidth(),
@@ -6908,7 +6909,7 @@ index a18dd69..4bc325a 100644
              }
          }
  
-@@ -202,7 +318,7 @@ fun ChatMessage(
+@@ -202,7 +319,7 @@ fun ChatMessage(
                          showActionsSheet = true
                      },
                      onTranslate = onTranslate,
@@ -6917,7 +6918,7 @@ index a18dd69..4bc325a 100644
                  )
              }
          }
-@@ -247,7 +363,22 @@ fun ChatMessage(
+@@ -247,7 +364,22 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -6941,7 +6942,7 @@ index a18dd69..4bc325a 100644
          )
      }
  
-@@ -261,6 +392,192 @@ fun ChatMessage(
+@@ -261,6 +393,192 @@ fun ChatMessage(
      }
  }
  
@@ -7134,7 +7135,7 @@ index a18dd69..4bc325a 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +590,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +591,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -7145,7 +7146,7 @@ index a18dd69..4bc325a 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +601,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +602,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -7181,7 +7182,7 @@ index a18dd69..4bc325a 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -319,14 +668,54 @@ private fun MessagePartsBlock(
+@@ -319,14 +669,54 @@ private fun MessagePartsBlock(
              is MessagePartBlock.ThinkingBlock -> {
                  if (block.steps.isNotEmpty()) {
                      val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
@@ -7238,7 +7239,7 @@ index a18dd69..4bc325a 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
-@@ -356,6 +745,8 @@ private fun MessagePartsBlock(
+@@ -356,6 +746,8 @@ private fun MessagePartsBlock(
                                  }
                              }
                          }
@@ -7247,10 +7248,15 @@ index a18dd69..4bc325a 100644
                      }
                  }
              }
-@@ -365,52 +756,145 @@ private fun MessagePartsBlock(
+@@ -365,52 +757,158 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
+-                                Surface(
+-                                    modifier = Modifier.animateContentSize(),
+-                                    shape = RoundedCornerShape(16.dp),
+-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = settings.displaySetting.bubbleOpacity),
+-                                    onClick = { onUserMessageClick?.invoke() },
 +                                val userBubbleColor = userBubbleContainer(settings.displaySetting)
 +                                val userBubbleShape = bubbleShape(
 +                                    if (settings.displaySetting.userBubbleCornerRadius >= 0)
@@ -7264,23 +7270,20 @@ index a18dd69..4bc325a 100644
 +                                    shape = userBubbleShape,
 +                                    tint = userBubbleColor,
 +                                )
-                                 Surface(
--                                    modifier = Modifier.animateContentSize(),
--                                    shape = RoundedCornerShape(16.dp),
--                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = settings.displaySetting.bubbleOpacity),
-+                                    // 高度动画去掉：它和 HtmlBlock 里 WebView 量出来的高度互相追，
-+                                    // 卡片会一帧一帧地闪。文字流式增长本来就看不出需要动画。
-+                                    // 底色在这里自己画：必须排在 haze 之后，否则 Surface 会把模糊层盖死。
++                                // 不用 Surface：它会给 onClick 加一圈最小点击区，
++                                // 底色和 haze 都会跟着那圈一起画，于是颜色跑出气泡、糊也被盖掉。
++                                // 这里按输入框的顺序自己排：裁剪 -> haze -> 半透明底 -> 边框。
++                                Box(
 +                                    modifier = Modifier
++                                        .clip(userBubbleShape)
 +                                        .then(userBubbleMaterial)
-+                                        .background(userBubbleColor, userBubbleShape),
-+                                    shape = userBubbleShape,
-+                                    color = Color.Transparent,
-+                                    border = bubbleBorderStroke(settings.displaySetting, isUser = true),
-+                                    contentColor = (settings.displaySetting.userBubbleTextColor
-+                                        ?: settings.displaySetting.bubbleTextColor)?.let { Color(it) }
-+                                        ?: bubbleContentColor(settings.displaySetting, userBubbleColor),
-                                     onClick = { onUserMessageClick?.invoke() },
++                                        .background(userBubbleColor, userBubbleShape)
++                                        .then(
++                                            bubbleBorderStroke(settings.displaySetting, isUser = true)
++                                                ?.let { Modifier.border(it, userBubbleShape) }
++                                                ?: Modifier
++                                        )
++                                        .clickable { onUserMessageClick?.invoke() },
                                  ) {
 -                                    Column(modifier = Modifier.padding(8.dp)) {
 -                                        MarkdownBlock(
@@ -7290,13 +7293,20 @@ index a18dd69..4bc325a 100644
 -                                                visual = true,
 -                                            ),
 -                                            onClickCitation = handleClickCitation
-+                                    // 气泡背景图垫在最底层，圆角交给 Surface 自己裁
++                                    CompositionLocalProvider(
++                                        LocalContentColor provides (
++                                            (settings.displaySetting.userBubbleTextColor
++                                                ?: settings.displaySetting.bubbleTextColor)?.let { Color(it) }
++                                                ?: bubbleContentColor(settings.displaySetting, userBubbleColor)
+                                         )
++                                    ) {
++                                    // 气泡背景图垫在最底层，圆角交给外层 Box 的 clip
 +                                    Box {
 +                                        BubbleImageLayer(
 +                                            image = rememberBubbleImage(settings.displaySetting.userBubbleImage),
 +                                            maskColor = userBubbleColor.copy(alpha = 0.55f),
 +                                            tint = settings.displaySetting.backgroundImageTint,
-                                         )
++                                        )
 +                                        Column(modifier = Modifier.padding(8.dp)) {
 +                                            MarkdownBlockWithHtml(
 +                                                content = part.text,
@@ -7309,10 +7319,15 @@ index a18dd69..4bc325a 100644
 +                                                enableQuoteStyle = role == MessageRole.ASSISTANT,
 +                                            )
 +                                        }
++                                    }
                                      }
                                  }
                              } else {
                                  if (settings.displaySetting.showAssistantBubble) {
+-                                    Surface(
+-                                        modifier = Modifier.animateContentSize(),
+-                                        shape = RoundedCornerShape(16.dp),
+-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity),
 +                                    // 分段显示：按空行切开，每段一个气泡
 +                                    val segments = remember(part.text) {
 +                                        if (settings.displaySetting.splitAssistantBubbles) {
@@ -7338,24 +7353,6 @@ index a18dd69..4bc325a 100644
 +                                    )
 +                                    Column(
 +                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-+                                    ) {
-+                                    segments.forEach { seg ->
-                                     Surface(
--                                        modifier = Modifier.animateContentSize(),
--                                        shape = RoundedCornerShape(16.dp),
--                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity),
-+                                        // 同上：这一层原本也挂了 animateContentSize，
-+                                        // 是聊天页卡片闪烁的主因之一。
-+                                        // 底色排在 haze 之后自己画，不然模糊层被 Surface 盖住。
-+                                        modifier = Modifier
-+                                            .then(assistantBubbleMaterial)
-+                                            .background(assistantBubbleColor, assistantBubbleShape),
-+                                        shape = assistantBubbleShape,
-+                                        color = Color.Transparent,
-+                                        border = bubbleBorderStroke(settings.displaySetting, isUser = false),
-+                                        contentColor = (settings.displaySetting.assistantBubbleTextColor
-+                                            ?: settings.displaySetting.bubbleTextColor)?.let { Color(it) }
-+                                            ?: bubbleContentColor(settings.displaySetting, assistantBubbleColor),
                                      ) {
 -                                        Column(modifier = Modifier.padding(8.dp)) {
 -                                            MarkdownBlock(
@@ -7365,7 +7362,26 @@ index a18dd69..4bc325a 100644
 -                                                    visual = true,
 -                                                ),
 -                                                onClickCitation = handleClickCitation,
-+                                        // 气泡背景图垫在最底层，圆角交给 Surface 自己裁
++                                    segments.forEach { seg ->
++                                    Box(
++                                        modifier = Modifier
++                                            .clip(assistantBubbleShape)
++                                            .then(assistantBubbleMaterial)
++                                            .background(assistantBubbleColor, assistantBubbleShape)
++                                            .then(
++                                                bubbleBorderStroke(settings.displaySetting, isUser = false)
++                                                    ?.let { Modifier.border(it, assistantBubbleShape) }
++                                                    ?: Modifier
++                                            ),
++                                    ) {
++                                        CompositionLocalProvider(
++                                            LocalContentColor provides (
++                                                (settings.displaySetting.assistantBubbleTextColor
++                                                    ?: settings.displaySetting.bubbleTextColor)?.let { Color(it) }
++                                                    ?: bubbleContentColor(settings.displaySetting, assistantBubbleColor)
++                                            )
++                                        ) {
++                                        // 气泡背景图垫在最底层，圆角交给外层 Box 的 clip
 +                                        Box {
 +                                            BubbleImageLayer(
 +                                                image = rememberBubbleImage(settings.displaySetting.assistantBubbleImage),
@@ -7390,9 +7406,10 @@ index a18dd69..4bc325a 100644
 +                                                }
 +                                            }
                                          }
++                                        }
++                                    }
++                                    }
                                      }
-+                                    }
-+                                    }
                                  } else {
 -                                    MarkdownBlock(
 -                                        content = part.text.replaceRegexes(
@@ -7425,7 +7442,7 @@ index a18dd69..4bc325a 100644
                                  }
                              }
                          }
-@@ -420,10 +904,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +918,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
