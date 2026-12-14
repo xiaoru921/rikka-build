@@ -1852,7 +1852,7 @@ index 0000000..236b99a
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt
 new file mode 100644
-index 0000000..7b290b3
+index 0000000..5b6722a
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt
 @@ -0,0 +1,69 @@
@@ -1904,23 +1904,23 @@ index 0000000..7b290b3
 +                    required = listOf("command")
 +                )
 +            },
-+            execute = {
-+                val p = it.jsonObject
-+                val command = p["command"]?.jsonPrimitive?.contentOrNull
-+                    ?: return@execute listOf(UIMessagePart.Text("""{"success":false,"error":"command is required"}"""))
-+
-+                val lowered = command.lowercase()
-+                val blocked = DANGEROUS_PATTERNS.firstOrNull { lowered.contains(it) }
-+                if (blocked != null) {
-+                    return@execute listOf(
-+                        UIMessagePart.Text(
-+                            """{"success":false,"error":"命令被拦下：包含 \"$blocked\"，这类操作不可逆，请让用户自己执行"}"""
++            execute = { raw ->
++                val command = raw.jsonObject["command"]?.jsonPrimitive?.contentOrNull
++                if (command == null) {
++                    listOf(UIMessagePart.Text("错误：command 不能为空"))
++                } else {
++                    val lowered = command.lowercase()
++                    val blocked = DANGEROUS_PATTERNS.firstOrNull { lowered.contains(it) }
++                    if (blocked != null) {
++                        listOf(
++                            UIMessagePart.Text(
++                                "命令被拦下：包含 \"$blocked\"。这类操作不可逆，请让用户自己在终端执行。"
++                            )
 +                        )
-+                    )
++                    } else {
++                        listOf(UIMessagePart.Text(ShizukuShell.exec(command)))
++                    }
 +                }
-+
-+                val output = ShizukuShell.exec(command)
-+                listOf(UIMessagePart.Text(output))
 +            },
 +        ),
 +    )
@@ -23191,10 +23191,10 @@ index cc84f61..737731d 100644
  //    displayLargeEmphasized = base.displayLargeEmphasized.copy(
 diff --git a/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt b/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt
 new file mode 100644
-index 0000000..3a44bbc
+index 0000000..37cee5e
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,122 @@
 +package me.rerere.rikkahub.utils
 +
 +import android.content.pm.PackageManager
@@ -23263,7 +23263,19 @@ index 0000000..3a44bbc
 +        }
 +
 +        runCatching {
-+            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
++            // Shizuku 13.x 把 newProcess 标成了 private，只能反射拿
++            val newProcess = Shizuku::class.java.getDeclaredMethod(
++                "newProcess",
++                Array<String>::class.java,
++                Array<String>::class.java,
++                String::class.java,
++            ).apply { isAccessible = true }
++            val process = newProcess.invoke(
++                null,
++                arrayOf("sh", "-c", command),
++                null,
++                null,
++            ) as Process
 +            val out = StringBuilder()
 +
 +            // stderr 并到 stdout，免得丢错误信息
