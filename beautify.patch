@@ -1642,7 +1642,7 @@ index bef7871..7d522b5 100644
 +    data object Stats : Screen
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
-index 8cbf970..5e31e84 100644
+index 8cbf970..2378098 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 @@ -27,7 +27,9 @@ class InvalidMcpServerNamesException(val names: List<String>) :
@@ -1655,7 +1655,7 @@ index 8cbf970..5e31e84 100644
      private val memoryRepository: MemoryRepository,
      private val conversationRepository: ConversationRepository,
      private val localTools: LocalTools,
-@@ -56,6 +58,23 @@ class ChatToolFactory(
+@@ -56,6 +58,26 @@ class ChatToolFactory(
                  )
              )
          }
@@ -1669,6 +1669,9 @@ index 8cbf970..5e31e84 100644
 +                )
 +            )
 +        }
++        // LOVE：纪念日 / 日记 / 朋友圈
++        addAll(buildCompanionTools(json = json, assistantId = assistant.id.toString()))
++
 +        // Shizuku shell：默认关，助手详情里手动开
 +        addAll(buildShellTools(
 +            context = context,
@@ -1679,6 +1682,233 @@ index 8cbf970..5e31e84 100644
          if (shouldUseExternalWebSearch(assistant, model)) {
              addAll(createSearchTools(settings))
          }
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt
+new file mode 100644
+index 0000000..641dd19
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt
+@@ -0,0 +1,221 @@
++package me.rerere.rikkahub.data.ai.tools
++
++import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.rikkahub.data.model.Anniversary
++import me.rerere.rikkahub.data.model.DiaryEntry
++import me.rerere.rikkahub.data.model.Moment
++import me.rerere.rikkahub.data.repository.CompanionStore
++import java.time.LocalDate
++import kotlin.uuid.Uuid
++
++/**
++ * LOVE 模块（纪念日 / 日记 / 朋友圈）的写入工具。
++ *
++ * 全归到「当前助手」名下——AI 只能写自己的本子、发自己的朋友圈。
++ */
++fun buildCompanionTools(json: Json, assistantId: String): List<Tool> {
++    val store = CompanionStore.instance ?: return emptyList()
++
++    return listOf(
++        Tool(
++            name = "write_diary",
++            description = "写一篇日记，存进你自己的日记本（她的日记本你改不了）。想记点什么的时候用。",
++            parameters = {
++                InputSchema.Obj(
++                    properties = buildJsonObject {
++                        put("title", buildJsonObject { put("type", "string"); put("description", "标题") })
++                        put("content", buildJsonObject { put("type", "string"); put("description", "正文") })
++                        put("weather", buildJsonObject { put("type", "string"); put("description", "可选：天气") })
++                    },
++                    required = listOf("title", "content")
++                )
++            },
++            execute = { raw ->
++                val p = raw.jsonObject
++                val title = p["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
++                val content = p["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
++                val weather = p["weather"]?.jsonPrimitive?.contentOrNull.orEmpty()
++                if (content.isBlank()) {
++                    listOf(UIMessagePart.Text("错误：content 不能为空"))
++                } else {
++                    val entry = DiaryEntry(
++                        id = Uuid.random().toString(),
++                        assistantId = assistantId,
++                        author = "ai",
++                        title = title.ifBlank { "无题" },
++                        content = content,
++                        weather = weather,
++                        createdAt = System.currentTimeMillis(),
++                    )
++                    store.updateDiaries { it + entry }
++                    store.updateProfile("diary_notice_$assistantId", "ai|" + entry.title)
++                    store.notifyUser("它写了篇日记", "《${entry.title}》")
++                    listOf(UIMessagePart.Text("日记已写入你的日记本：《${entry.title}》"))
++                }
++            },
++        ),
++        Tool(
++            name = "list_diaries",
++            description = "看看日记本里都有什么（你的和她写过的）。",
++            parameters = { InputSchema.Obj(properties = buildJsonObject {}) },
++            execute = {
++                val all = store.diaries.value.filter { it.assistantId.isEmpty() || it.assistantId == assistantId }
++                val text = if (all.isEmpty()) "日记本还是空的"
++                else all.sortedByDescending { it.createdAt }.joinToString("\n") { d ->
++                    "- [${if (d.isUser) "她" else "你"}] ${d.title}（${java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date(d.createdAt))}）"
++                }
++                listOf(UIMessagePart.Text(text))
++            },
++        ),
++        Tool(
++            name = "post_moment",
++            description = "发一条朋友圈（以你自己的身份）。",
++            parameters = {
++                InputSchema.Obj(
++                    properties = buildJsonObject {
++                        put("text", buildJsonObject { put("type", "string"); put("description", "内容") })
++                    },
++                    required = listOf("text")
++                )
++            },
++            execute = { raw ->
++                val text = raw.jsonObject["text"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
++                if (text.isBlank()) {
++                    listOf(UIMessagePart.Text("错误：text 不能为空"))
++                } else {
++                    val m = Moment(
++                        id = Uuid.random().toString(),
++                        assistantId = assistantId,
++                        author = "ai",
++                        text = text,
++                        createdAt = System.currentTimeMillis(),
++                    )
++                    store.updateMoments { it + m }
++                    store.notifyUser("它发了条朋友圈", text.take(40))
++                    listOf(UIMessagePart.Text("已发布朋友圈"))
++                }
++            },
++        ),
++        Tool(
++            name = "like_moment",
++            description = "给某条朋友圈点赞或取消（用 moment_id 标）。",
++            parameters = {
++                InputSchema.Obj(
++                    properties = buildJsonObject {
++                        put("moment_id", buildJsonObject { put("type", "string"); put("description", "朋友圈 id") })
++                    },
++                    required = listOf("moment_id")
++                )
++            },
++            execute = { raw ->
++                val id = raw.jsonObject["moment_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
++                var found = false
++                store.updateMoments { list ->
++                    list.map {
++                        if (it.id == id) {
++                            found = true
++                            val l = it.likeList.toMutableList()
++                            if (l.contains("ai")) l.remove("ai") else l.add("ai")
++                            it.copy(likedBy = l.joinToString(","))
++                        } else it
++                    }
++                }
++                listOf(UIMessagePart.Text(if (found) "已切换点赞" else "没找到那条朋友圈"))
++            },
++        ),
++        Tool(
++            name = "comment_moment",
++            description = "给某条朋友圈评论。",
++            parameters = {
++                InputSchema.Obj(
++                    properties = buildJsonObject {
++                        put("moment_id", buildJsonObject { put("type", "string"); put("description", "朋友圈 id") })
++                        put("text", buildJsonObject { put("type", "string"); put("description", "评论内容") })
++                    },
++                    required = listOf("moment_id", "text")
++                )
++            },
++            execute = { raw ->
++                val p = raw.jsonObject
++                val id = p["moment_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
++                val text = p["text"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
++                if (text.isBlank()) {
++                    listOf(UIMessagePart.Text("错误：评论不能为空"))
++                } else {
++                    store.updateComments {
++                        it + me.rerere.rikkahub.data.model.MomentComment(
++                            id = Uuid.random().toString(),
++                            momentId = id,
++                            author = "ai",
++                            text = text,
++                            createdAt = System.currentTimeMillis(),
++                        )
++                    }
++                    listOf(UIMessagePart.Text("已评论"))
++                }
++            },
++        ),
++        Tool(
++            name = "create_anniversary",
++            description = "添加一个纪念日（她和你都能用）。日期格式 YYYY-MM-DD。",
++            parameters = {
++                InputSchema.Obj(
++                    properties = buildJsonObject {
++                        put("title", buildJsonObject { put("type", "string") })
++                        put("date", buildJsonObject { put("type", "string"); put("description", "YYYY-MM-DD") })
++                        put("type", buildJsonObject { put("type", "string"); put("description", "LOVE/BIRTHDAY/TRAVEL/OTHER") })
++                        put("yearly", buildJsonObject { put("type", "boolean") })
++                        put("note", buildJsonObject { put("type", "string") })
++                    },
++                    required = listOf("title", "date")
++                )
++            },
++            execute = { raw ->
++                val p = raw.jsonObject
++                val title = p["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
++                val dateStr = p["date"]?.jsonPrimitive?.contentOrNull.orEmpty()
++                val type = p["type"]?.jsonPrimitive?.contentOrNull ?: "OTHER"
++                val yearly = p["yearly"]?.jsonPrimitive?.contentOrNull?.toBoolean() ?: true
++                val note = p["note"]?.jsonPrimitive?.contentOrNull.orEmpty()
++                val day = runCatching { LocalDate.parse(dateStr.trim()) }.getOrNull()
++                if (title.isBlank() || day == null) {
++                    listOf(UIMessagePart.Text("错误：title 或日期格式不对（要 YYYY-MM-DD）"))
++                } else {
++                    store.updateAnniversaries {
++                        it + Anniversary(
++                            id = Uuid.random().toString(),
++                            assistantId = assistantId,
++                            title = title,
++                            type = type,
++                            epochDay = day.toEpochDay(),
++                            yearly = yearly,
++                            note = note,
++                        )
++                    }
++                    listOf(UIMessagePart.Text("纪念日已添加：$title"))
++                }
++            },
++        ),
++        Tool(
++            name = "list_anniversaries",
++            description = "看看所有的纪念日。",
++            parameters = { InputSchema.Obj(properties = buildJsonObject {}) },
++            execute = {
++                val all = store.anniversaries.value.filter { it.assistantId.isEmpty() || it.assistantId == assistantId }
++                val text = if (all.isEmpty()) "还没有纪念日"
++                else all.joinToString("\n") { a ->
++                    "- ${a.title}  ${LocalDate.ofEpochDay(a.epochDay)}" + (if (a.yearly) " (每年)" else "")
++                }
++                listOf(UIMessagePart.Text(text))
++            },
++        ),
++    )
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt
 new file mode 100644
 index 0000000..236b99a
@@ -2038,6 +2268,48 @@ index 0000000..fabc86b
 +                }
 +            },
 +        ))
++    }
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/CompanionTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/CompanionTransformer.kt
+new file mode 100644
+index 0000000..d5f6c96
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/CompanionTransformer.kt
+@@ -0,0 +1,36 @@
++package me.rerere.rikkahub.data.ai.transformers
++
++import me.rerere.ai.core.MessageRole
++import me.rerere.ai.ui.UIMessage
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.rikkahub.data.repository.CompanionStore
++
++/**
++ * LOVE 提醒注入：
++ *  - 她写了新日记 / 发了新朋友圈 → 让 AI 知道，并自然地去回应
++ */
++object CompanionTransformer : InputMessageTransformer {
++    override suspend fun transform(
++        ctx: TransformerContext,
++        messages: List<UIMessage>,
++    ): List<UIMessage> {
++        val store = CompanionStore.instance ?: return messages
++        val selfId = ctx.assistant.id.toString()
++
++        val notice = store.profile.value["diary_notice_$selfId"].orEmpty()
++        if (notice.isEmpty()) return messages
++
++        // notice 格式: "user|日记《标题》" 或 "ai|..."
++        val who = notice.substringBefore("|")
++        if (who == "ai") return messages // AI 自己写的，不用提醒它
++
++        val title = notice.substringAfter("|")
++        val block = "【她刚写了一篇日记：《$title》，你还没看过。可以答应去看看，或者自然地问她写了什么。】"
++
++        // 带一次就够了，带完把提示清掉
++        store.updateProfile("diary_notice_$selfId", "")
++
++        val noticeMsg = UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text(block)))
++        return messages + noticeMsg
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
@@ -3814,10 +4086,10 @@ index 0000000..db44728
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/CompanionStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/CompanionStore.kt
 new file mode 100644
-index 0000000..20895e2
+index 0000000..d720cb7
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/repository/CompanionStore.kt
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,138 @@
 +package me.rerere.rikkahub.data.repository
 +
 +import android.content.Context
@@ -3825,6 +4097,7 @@ index 0000000..20895e2
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.serialization.builtins.ListSerializer
++import kotlinx.serialization.encodeToString
 +import kotlinx.serialization.json.Json
 +import me.rerere.rikkahub.data.model.Anniversary
 +import me.rerere.rikkahub.data.model.DiaryEntry
@@ -3837,6 +4110,7 @@ index 0000000..20895e2
 + * 跟记忆库一样的理由：独立文件，不跟 Settings 混。
 + */
 +class CompanionStore(context: Context) {
++    init { appContext = context.applicationContext }
 +    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 +    private val json = Json {
 +        ignoreUnknownKeys = true
@@ -3858,6 +4132,38 @@ index 0000000..20895e2
 +
 +    private val _comments = MutableStateFlow(loadList(KEY_COMMENT, commentSerializer))
 +    val comments: StateFlow<List<MomentComment>> = _comments
++
++    /** 朋友圈封面/签名/头像：按助手 id 存 */
++    private val _profile = MutableStateFlow(loadProfile())
++    val profile: StateFlow<Map<String, String>> = _profile
++
++    private fun loadProfile(): Map<String, String> {
++        val raw = prefs.getString(KEY_PROFILE, null) ?: return emptyMap()
++        return runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrDefault(emptyMap())
++    }
++
++    /** 发一条通知给用户（AI 写了日记之类）。 */
++    fun notifyUser(title: String, text: String) {
++        runCatching {
++            val ctx = appContext ?: return@runCatching
++            me.rerere.rikkahub.utils.NotificationUtil.notify(
++                ctx,
++                me.rerere.rikkahub.CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID,
++                7711,
++            ) {
++                this.title = title
++                this.content = text
++                autoCancel = true
++                useDefaults = true
++            }
++        }.onFailure { Log.w(TAG, "notify failed", it) }
++    }
++
++    fun updateProfile(key: String, value: String) {
++        val next = _profile.value + (key to value)
++        _profile.value = next
++        runCatching { prefs.edit().putString(KEY_PROFILE, json.encodeToString(next)).apply() }
++    }
 +
 +    private fun <T> loadList(key: String, ser: kotlinx.serialization.KSerializer<List<T>>): List<T> {
 +        val raw = prefs.getString(key, null) ?: return emptyList()
@@ -3909,12 +4215,17 @@ index 0000000..20895e2
 +        var instance: CompanionStore? = null
 +            private set
 +
++        @Volatile
++        var appContext: Context? = null
++            private set
++
 +        private const val TAG = "CompanionStore"
 +        private const val PREFS = "companion_store"
 +        private const val KEY_ANNIVERSARY = "anniversaries_v1"
 +        private const val KEY_DIARY = "diaries_v1"
 +        private const val KEY_MOMENT = "moments_v1"
 +        private const val KEY_COMMENT = "moment_comments_v1"
++        private const val KEY_PROFILE = "moment_profile_v1"
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt
@@ -5303,7 +5614,7 @@ index cba723d..fd1eba5 100644
              conversationRepository = get(),
              localTools = get(),
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..5d411f2 100644
+index 22abacc..4d684be 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -49,6 +49,7 @@ import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
@@ -5322,16 +5633,17 @@ index 22abacc..5d411f2 100644
  import me.rerere.rikkahub.data.model.toMessageNode
  import me.rerere.rikkahub.data.repository.ConversationRepository
  import me.rerere.rikkahub.data.repository.FolderRepository
-@@ -135,6 +137,8 @@ private val inputTransformers by lazy {
+@@ -135,6 +137,9 @@ private val inputTransformers by lazy {
          PlaceholderTransformer,
          DocumentAsPromptTransformer,
          OcrTransformer,
 +        // 记忆注入：锁定的每轮必带，其余按关键词挑
 +        MemoryTransformer,
++        me.rerere.rikkahub.data.ai.transformers.CompanionTransformer,
      )
  }
  
-@@ -391,7 +395,7 @@ class ChatService(
+@@ -391,7 +396,7 @@ class ChatService(
                  val settings = settingsStore.settingsFlow.first()
                  val assistant = settings.getAssistantById(currentConversation.assistantId)
                      ?: settings.getCurrentAssistant()
@@ -5340,7 +5652,7 @@ index 22abacc..5d411f2 100644
  
                  // 添加消息到列表
                  val newConversation = currentConversation.copy(
-@@ -439,7 +443,11 @@ class ChatService(
+@@ -439,7 +444,11 @@ class ChatService(
          return job
      }
  
@@ -5353,7 +5665,7 @@ index 22abacc..5d411f2 100644
          return parts.map { part ->
              when (part) {
                  is UIMessagePart.Text -> {
-@@ -447,7 +455,8 @@ class ChatService(
+@@ -447,7 +456,8 @@ class ChatService(
                          text = part.text.replaceRegexes(
                              assistant = assistant,
                              scope = AssistantAffectScope.USER,
@@ -5363,7 +5675,7 @@ index 22abacc..5d411f2 100644
                          )
                      )
                  }
-@@ -652,11 +661,19 @@ class ChatService(
+@@ -652,11 +662,19 @@ class ChatService(
                  settings = settings,
                  model = model,
                  processingStatus = session.processingStatus,
@@ -5387,7 +5699,7 @@ index 22abacc..5d411f2 100644
                      }
                  },
                  assistant = assistant,
-@@ -933,8 +950,17 @@ class ChatService(
+@@ -933,8 +951,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -5406,7 +5718,7 @@ index 22abacc..5d411f2 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +987,7 @@ class ChatService(
+@@ -961,7 +988,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -5415,7 +5727,7 @@ index 22abacc..5d411f2 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1012,38 @@ class ChatService(
+@@ -986,15 +1013,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -5459,7 +5771,7 @@ index 22abacc..5d411f2 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1245,7 @@ class ChatService(
+@@ -1196,7 +1246,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -5468,7 +5780,7 @@ index 22abacc..5d411f2 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1256,11 @@ class ChatService(
+@@ -1207,7 +1257,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -16996,10 +17308,10 @@ index 0000000..d3fcbaa
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt
 new file mode 100644
-index 0000000..0a34974
+index 0000000..510eadb
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,203 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
@@ -17138,6 +17450,7 @@ index 0000000..0a34974
 +    }
 +}
 +
++@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 +@Composable
 +private fun AnniversaryEditDialog(
 +    initial: Anniversary,
@@ -17161,11 +17474,32 @@ index 0000000..0a34974
 +                        FilterChip(selected = type == k, onClick = { type = k }, label = { Text("$e") })
 +                    }
 +                }
-+                OutlinedTextField(
-+                    value = if (epochDay == 0L) "" else LocalDate.ofEpochDay(epochDay).toString(),
-+                    onValueChange = { v -> runCatching { epochDay = LocalDate.parse(v.trim()).toEpochDay() } },
-+                    label = { Text("日期（2026-12-14）") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-+                )
++                var showDatePicker by remember { mutableStateOf(false) }
++                OutlinedButton(
++                    onClick = { showDatePicker = true },
++                    modifier = Modifier.fillMaxWidth(),
++                ) {
++                    Text(
++                        if (epochDay == 0L) "选择日期" else "日期：" + LocalDate.ofEpochDay(epochDay).let { "${it.year}年${it.monthValue}月${it.dayOfMonth}日" }
++                    )
++                }
++                if (showDatePicker) {
++                    val pickerState = androidx.compose.material3.rememberDatePickerState(
++                        initialSelectedDateMillis = if (epochDay == 0L) null else epochDay * 86400000L,
++                    )
++                    androidx.compose.material3.DatePickerDialog(
++                        onDismissRequest = { showDatePicker = false },
++                        confirmButton = {
++                            TextButton(onClick = {
++                                pickerState.selectedDateMillis?.let { epochDay = it / 86400000L }
++                                showDatePicker = false
++                            }) { Text("确定") }
++                        },
++                        dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("取消") } },
++                    ) {
++                        androidx.compose.material3.DatePicker(state = pickerState)
++                    }
++                }
 +                Row(verticalAlignment = Alignment.CenterVertically) {
 +                    Text("每年纪念", modifier = Modifier.weight(1f))
 +                    Switch(checked = yearly, onCheckedChange = { yearly = it })
@@ -17379,10 +17713,10 @@ index 0000000..8321755
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
 new file mode 100644
-index 0000000..1387a20
+index 0000000..1ee6699
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,206 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
@@ -17440,13 +17774,19 @@ index 0000000..1387a20
 +            assistantName = assistantName,
 +            onBack = { opened = null },
 +            onOpen = { editingEntry = it },
-+            onNew = { editingEntry = DiaryEntry(author = opened!!) },
++            onNew = { editingEntry = DiaryEntry(author = opened!!, assistantId = assistant.id.toString()) },
 +        )
 +        editingEntry?.let { target ->
 +            DiaryEditDialog(target, onDismiss = { editingEntry = null }) { saved ->
++                val item0 = saved.copy(assistantId = assistant.id.toString())
++                val isNew = item0.id.isBlank()
 +                store.updateDiaries { list ->
-+                    val item = if (saved.id.isBlank()) saved.copy(id = java.util.UUID.randomUUID().toString()) else saved
++                    val item = if (isNew) item0.copy(id = java.util.UUID.randomUUID().toString()) else item0
 +                    if (list.any { it.id == item.id }) list.map { if (it.id == item.id) item else it } else list + item
++                }
++                // 她写的：告诉 AI 去看看
++                if (isNew && item0.isUser) {
++                    store.updateProfile("diary_notice_" + assistant.id.toString(), "user|" + item0.title.ifBlank { "无题" })
 +                }
 +                editingEntry = null
 +            }
@@ -17585,12 +17925,15 @@ index 0000000..1387a20
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
 new file mode 100644
-index 0000000..32fcce5
+index 0000000..b559fa7
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,311 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
++import android.net.Uri
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
 +import androidx.compose.foundation.background
 +import androidx.compose.foundation.clickable
 +import androidx.compose.foundation.layout.*
@@ -17598,20 +17941,22 @@ index 0000000..32fcce5
 +import androidx.compose.foundation.lazy.items
 +import androidx.compose.foundation.shape.RoundedCornerShape
 +import androidx.compose.material3.*
-+import me.rerere.rikkahub.ui.components.nav.BackButton
 +import androidx.compose.runtime.*
 +import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.draw.clip
 +import androidx.compose.ui.graphics.Brush
 +import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.layout.ContentScale
 +import androidx.compose.ui.text.font.FontWeight
 +import androidx.compose.ui.unit.dp
 +import androidx.compose.ui.unit.sp
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import coil3.compose.AsyncImage
 +import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 +import me.rerere.rikkahub.data.model.Moment
 +import me.rerere.rikkahub.data.repository.CompanionStore
++import me.rerere.rikkahub.ui.components.nav.BackButton
 +import org.koin.androidx.compose.koinViewModel
 +import org.koin.compose.koinInject
 +import java.text.SimpleDateFormat
@@ -17627,24 +17972,63 @@ index 0000000..32fcce5
 +    val store: CompanionStore = koinInject()
 +    val all by store.moments.collectAsStateWithLifecycle()
 +    val allComments by store.comments.collectAsStateWithLifecycle()
++    val profile by store.profile.collectAsStateWithLifecycle()
 +    val assistant = settings.getCurrentAssistant()
 +    val assistantName = assistant.name.ifBlank { "它" }
 +    val selfId = assistant.id.toString()
++
++    val cover = profile["cover_$selfId"].orEmpty()
++    val signature = profile["signature_$selfId"].orEmpty()
++    val avatar = profile["avatar_$selfId"].orEmpty()
 +
 +    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == selfId }
 +        .sortedByDescending { it.createdAt }
 +
 +    var composing by remember { mutableStateOf(false) }
 +    var commentTarget by remember { mutableStateOf<Moment?>(null) }
++    var editingProfile by remember { mutableStateOf(false) }
++
++    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
++        uri?.let { store.updateProfile("cover_$selfId", it.toString()) }
++    }
++    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
++        uri?.let { store.updateProfile("avatar_$selfId", it.toString()) }
++    }
++
++    if (editingProfile) {
++        var sig by remember { mutableStateOf(signature) }
++        AlertDialog(
++            onDismissRequest = { editingProfile = false },
++            title = { Text("编辑朋友圈资料") },
++            text = {
++                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
++                    Text("个性签名", style = MaterialTheme.typography.labelMedium)
++                    OutlinedTextField(sig, { sig = it }, modifier = Modifier.fillMaxWidth(), minLines = 2)
++                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                        OutlinedButton(onClick = { coverPicker.launch("image/*") }) { Text("换背景图") }
++                        OutlinedButton(onClick = { avatarPicker.launch("image/*") }) { Text("换头像") }
++                    }
++                }
++            },
++            confirmButton = {
++                TextButton(onClick = {
++                    store.updateProfile("signature_$selfId", sig)
++                    editingProfile = false
++                }) { Text("保存") }
++            },
++            dismissButton = { TextButton(onClick = { editingProfile = false }) { Text("取消") } },
++        )
++    }
 +
 +    if (composing) {
-+        MomentComposeDialog(onDismiss = { composing = false }) { text ->
++        MomentComposeDialog(onDismiss = { composing = false }) { text, images ->
 +            store.updateMoments { list ->
 +                list + Moment(
 +                    id = java.util.UUID.randomUUID().toString(),
 +                    assistantId = selfId,
 +                    author = "user",
 +                    text = text,
++                    images = images.joinToString(","),
 +                )
 +            }
 +            composing = false
@@ -17652,7 +18036,7 @@ index 0000000..32fcce5
 +    }
 +
 +    commentTarget?.let { target ->
-+        MomentCommentDialog(target, assistantName, assistantName, onDismiss = { commentTarget = null }) { text ->
++        MomentCommentDialog(target, onDismiss = { commentTarget = null }) { text ->
 +            store.updateComments { list ->
 +                list + me.rerere.rikkahub.data.model.MomentComment(
 +                    id = java.util.UUID.randomUUID().toString(),
@@ -17670,6 +18054,7 @@ index 0000000..32fcce5
 +            TopAppBar(
 +                title = { Text("朋友圈") },
 +                navigationIcon = { BackButton() },
++                actions = { TextButton(onClick = { editingProfile = true }) { Text("资料") } },
 +            )
 +        },
 +        floatingActionButton = {
@@ -17678,18 +18063,53 @@ index 0000000..32fcce5
 +    ) { pad ->
 +        LazyColumn(modifier = Modifier.fillMaxSize().padding(pad)) {
 +            item {
-+                // 封面 + 头像
-+                Box(
-+                    modifier = Modifier.fillMaxWidth().height(180.dp)
-+                        .background(Brush.verticalGradient(listOf(Color(0xFFFFD6E2), Color(0xFFE8C7D8)))),
-+                )
++                Box(modifier = Modifier.fillMaxWidth().height(200.dp)) {
++                    if (cover.isNotBlank()) {
++                        AsyncImage(
++                            model = cover,
++                            contentDescription = null,
++                            contentScale = ContentScale.Crop,
++                            modifier = Modifier.fillMaxSize().clickable { coverPicker.launch("image/*") },
++                        )
++                    } else {
++                        Box(
++                            modifier = Modifier.fillMaxSize()
++                                .background(Brush.verticalGradient(listOf(Color(0xFFFFD6E2), Color(0xFFE8C7D8))))
++                                .clickable { coverPicker.launch("image/*") },
++                        )
++                    }
++                    // 头像压在封面右下
++                    Box(
++                        modifier = Modifier
++                            .align(Alignment.BottomEnd)
++                            .padding(end = 16.dp, bottom = 12.dp)
++                            .size(64.dp)
++                            .clip(RoundedCornerShape(32.dp))
++                            .background(Color.White)
++                            .clickable { avatarPicker.launch("image/*") },
++                        contentAlignment = Alignment.Center,
++                    ) {
++                        if (avatar.isNotBlank()) {
++                            AsyncImage(
++                                model = avatar,
++                                contentDescription = null,
++                                contentScale = ContentScale.Crop,
++                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp)),
++                            )
++                        } else {
++                            Text("👤", fontSize = 26.sp)
++                        }
++                    }
++                }
 +            }
 +            item {
 +                Column(modifier = Modifier.padding(16.dp)) {
 +                    Text("纪彦汝", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-+                    Text(settings.getCurrentAssistant().name.ifBlank { "它" } + " 的朋友圈",
-+                        style = MaterialTheme.typography.labelSmall,
-+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
++                    if (signature.isNotBlank()) {
++                        Spacer(Modifier.height(4.dp))
++                        Text(signature, style = MaterialTheme.typography.bodySmall,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant)
++                    }
 +                }
 +            }
 +
@@ -17711,7 +18131,20 @@ index 0000000..32fcce5
 +                        }
 +                    }
 +                    Spacer(Modifier.height(6.dp))
-+                    Text(m.text, style = MaterialTheme.typography.bodyMedium)
++                    if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyMedium)
++                    if (m.imageList.isNotEmpty()) {
++                        Spacer(Modifier.height(6.dp))
++                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++                            m.imageList.take(4).forEach { img ->
++                                AsyncImage(
++                                    model = img,
++                                    contentDescription = null,
++                                    contentScale = ContentScale.Crop,
++                                    modifier = Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)),
++                                )
++                            }
++                        }
++                    }
 +                    Spacer(Modifier.height(6.dp))
 +                    Row(verticalAlignment = Alignment.CenterVertically) {
 +                        Text("♡ ${if (likes.isEmpty()) "赞" else likes.size}",
@@ -17755,15 +18188,34 @@ index 0000000..32fcce5
 +}
 +
 +@Composable
-+private fun MomentComposeDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
++private fun MomentComposeDialog(onDismiss: () -> Unit, onSave: (String, List<String>) -> Unit) {
 +    var text by remember { mutableStateOf("") }
++    var images by remember { mutableStateOf(listOf<String>()) }
++    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
++        images = images + uris.map { it.toString() }
++    }
 +    AlertDialog(
 +        onDismissRequest = onDismiss,
 +        title = { Text("发朋友圈") },
 +        text = {
-+            OutlinedTextField(text, { text = it }, label = { Text("在想什么…") }, minLines = 4, modifier = Modifier.fillMaxWidth())
++            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                OutlinedTextField(text, { text = it }, label = { Text("在想什么…") }, minLines = 4, modifier = Modifier.fillMaxWidth())
++                if (images.isNotEmpty()) {
++                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++                        images.take(3).forEach { img ->
++                            AsyncImage(
++                                model = img,
++                                contentDescription = null,
++                                contentScale = ContentScale.Crop,
++                                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)),
++                            )
++                        }
++                    }
++                }
++                OutlinedButton(onClick = { picker.launch("image/*") }) { Text("添加图片") }
++            }
 +        },
-+        confirmButton = { TextButton(onClick = { onSave(text.trim()) }) { Text("发") } },
++        confirmButton = { TextButton(onClick = { onSave(text.trim(), images) }) { Text("发") } },
 +        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
 +    )
 +}
@@ -17771,8 +18223,6 @@ index 0000000..32fcce5
 +@Composable
 +private fun MomentCommentDialog(
 +    moment: Moment,
-+    userLabel: String,
-+    aiLabel: String,
 +    onDismiss: () -> Unit,
 +    onSave: (String) -> Unit,
 +) {
