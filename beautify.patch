@@ -1599,6 +1599,107 @@ index bef7871..02df7ff 100644
 +    @Serializable
 +    data object Stats : Screen
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
+new file mode 100644
+index 0000000..59ecfe8
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
+@@ -0,0 +1,95 @@
++package me.rerere.rikkahub.data.ai.transformers
++
++import me.rerere.ai.core.MessageRole
++import me.rerere.ai.ui.UIMessage
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.rikkahub.data.model.MemoryItem
++
++/**
++ * 记忆注入。
++ *
++ * 两条路：
++ *  - **锁定的**：不管关键词有没有命中，每一轮都带（关系的地基，忘了就散了）
++ *  - **没锁的**：只在这轮的话里出现了它的标签/标题时才带（省 token）
++ *
++ * 插在「最后一条 user 消息」前面，不碰系统提示的前缀——
++ * 这样前面的历史还能吃到提示词缓存。
++ */
++object MemoryTransformer : InputMessageTransformer {
++    override suspend fun transform(
++        ctx: TransformerContext,
++        messages: List<UIMessage>,
++    ): List<UIMessage> {
++        val all = ctx.settings.memories
++        if (all.isEmpty()) return messages
++
++        val lastUserIndex = messages.indexOfLast { it.role == MessageRole.USER }
++        if (lastUserIndex < 0) return messages
++
++        val userText = messages[lastUserIndex].parts
++            .filterIsInstance<UIMessagePart.Text>()
++            .joinToString(" ") { it.text }
++
++        val picked = pick(all, userText, ctx.settings.memoryInjectLimit, ctx.settings.memoryStrictKeyword)
++        if (picked.isEmpty()) return messages
++
++        val block = buildString {
++            appendLine("【你记得她的事】")
++            picked.forEach { m ->
++                val body = if (m.content.isBlank()) m.title else "${m.title}：${m.content}"
++                appendLine("- $body")
++            }
++            appendLine()
++            appendLine("（这些是你本来就记得的，自然地用，不要复述这份清单。）")
++        }.trimEnd()
++
++        val memoryMessage = UIMessage.system(block)
++
++        return buildList {
++            addAll(messages.subList(0, lastUserIndex))
++            add(memoryMessage)
++            addAll(messages.subList(lastUserIndex, messages.size))
++        }
++    }
++
++    /**
++     * 挑要带的记忆：锁定的先全带上，剩下的按关键词命中，按重要性排。
++     *
++     * [strict] = true 时，没命中就一条都不带；false 时，没命中也会补上最新的几条。
++     */
++    internal fun pick(
++        all: List<MemoryItem>,
++        userText: String,
++        limit: Int,
++        strict: Boolean,
++    ): List<MemoryItem> {
++        val locked = all.filter { it.locked }
++        val rest = all.filterNot { it.locked }
++
++        val hits = rest.filter { hit(it, userText) }
++            .sortedByDescending { it.importance }
++
++        val fillers = if (!strict || hits.isEmpty()) {
++            rest.filterNot { it in hits }
++                .sortedByDescending { it.updatedAt }
++        } else {
++            emptyList()
++        }
++
++        val budget = (limit - locked.size).coerceAtLeast(0)
++        val chosen = (hits + fillers).take(budget)
++
++        return locked + chosen
++    }
++
++    /** 这条记忆的标签或标题，在这轮的话里出现了没有。 */
++    private fun hit(memory: MemoryItem, userText: String): Boolean {
++        if (userText.isBlank()) return false
++        val tokens = buildList {
++            addAll(memory.tags.split(',', '，', ' ', '、').map { it.trim() })
++            add(memory.title.trim())
++        }.filter { it.length >= 2 }
++
++        return tokens.any { userText.contains(it, ignoreCase = true) }
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/RegexOutputTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/RegexOutputTransformer.kt
 index 5289dd9..477c896 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/RegexOutputTransformer.kt
@@ -3037,14 +3138,13 @@ index 10a261e..127f2eb 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
 new file mode 100644
-index 0000000..a5112d5
+index 0000000..389c24d
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,32 @@
 +package me.rerere.rikkahub.data.model
 +
 +import kotlinx.serialization.Serializable
-+import kotlin.uuid.Uuid
 +
 +/**
 + * 一条记忆。
@@ -3054,7 +3154,7 @@ index 0000000..a5112d5
 + */
 +@Serializable
 +data class MemoryItem(
-+    val id: String = Uuid.random().toString(),
++    val id: String = "",
 +    /** 标题：一句话概括，也是去重和定位用的键 */
 +    val title: String = "",
 +    /** 正文：可以比标题长，写细节 */
@@ -4363,10 +4463,18 @@ index cba723d..a18d34c 100644
          LocalTools(get(), get(), get(), get())
      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..261b189 100644
+index 22abacc..5d411f2 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-@@ -72,6 +72,7 @@ import me.rerere.rikkahub.data.model.AssistantAffectScope
+@@ -49,6 +49,7 @@ import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
+ import me.rerere.rikkahub.data.ai.tools.shouldUseExternalWebSearch
+ import me.rerere.rikkahub.data.ai.transformers.Base64ImageToLocalFileTransformer
+ import me.rerere.rikkahub.data.ai.transformers.DocumentAsPromptTransformer
++import me.rerere.rikkahub.data.ai.transformers.MemoryTransformer
+ import me.rerere.rikkahub.data.ai.transformers.OcrTransformer
+ import me.rerere.rikkahub.data.ai.transformers.PlaceholderTransformer
+ import me.rerere.rikkahub.data.ai.transformers.PromptInjectionTransformer
+@@ -72,6 +73,7 @@ import me.rerere.rikkahub.data.model.AssistantAffectScope
  import me.rerere.rikkahub.data.model.MessageNode
  import me.rerere.rikkahub.data.model.localFileUrls
  import me.rerere.rikkahub.data.model.replaceRegexes
@@ -4374,7 +4482,16 @@ index 22abacc..261b189 100644
  import me.rerere.rikkahub.data.model.toMessageNode
  import me.rerere.rikkahub.data.repository.ConversationRepository
  import me.rerere.rikkahub.data.repository.FolderRepository
-@@ -391,7 +392,7 @@ class ChatService(
+@@ -135,6 +137,8 @@ private val inputTransformers by lazy {
+         PlaceholderTransformer,
+         DocumentAsPromptTransformer,
+         OcrTransformer,
++        // 记忆注入：锁定的每轮必带，其余按关键词挑
++        MemoryTransformer,
+     )
+ }
+ 
+@@ -391,7 +395,7 @@ class ChatService(
                  val settings = settingsStore.settingsFlow.first()
                  val assistant = settings.getAssistantById(currentConversation.assistantId)
                      ?: settings.getCurrentAssistant()
@@ -4383,7 +4500,7 @@ index 22abacc..261b189 100644
  
                  // 添加消息到列表
                  val newConversation = currentConversation.copy(
-@@ -439,7 +440,11 @@ class ChatService(
+@@ -439,7 +443,11 @@ class ChatService(
          return job
      }
  
@@ -4396,7 +4513,7 @@ index 22abacc..261b189 100644
          return parts.map { part ->
              when (part) {
                  is UIMessagePart.Text -> {
-@@ -447,7 +452,8 @@ class ChatService(
+@@ -447,7 +455,8 @@ class ChatService(
                          text = part.text.replaceRegexes(
                              assistant = assistant,
                              scope = AssistantAffectScope.USER,
@@ -4406,7 +4523,7 @@ index 22abacc..261b189 100644
                          )
                      )
                  }
-@@ -652,11 +658,19 @@ class ChatService(
+@@ -652,11 +661,19 @@ class ChatService(
                  settings = settings,
                  model = model,
                  processingStatus = session.processingStatus,
@@ -4430,7 +4547,7 @@ index 22abacc..261b189 100644
                      }
                  },
                  assistant = assistant,
-@@ -933,8 +947,17 @@ class ChatService(
+@@ -933,8 +950,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -4449,7 +4566,7 @@ index 22abacc..261b189 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +984,7 @@ class ChatService(
+@@ -961,7 +987,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -4458,7 +4575,7 @@ index 22abacc..261b189 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1009,38 @@ class ChatService(
+@@ -986,15 +1012,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -4502,7 +4619,7 @@ index 22abacc..261b189 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1242,7 @@ class ChatService(
+@@ -1196,7 +1245,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -4511,7 +4628,7 @@ index 22abacc..261b189 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1253,11 @@ class ChatService(
+@@ -1207,7 +1256,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -16751,10 +16868,10 @@ index 0000000..07a6520
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
 new file mode 100644
-index 0000000..56fffa0
+index 0000000..dab25db
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
-@@ -0,0 +1,319 @@
+@@ -0,0 +1,367 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -16803,21 +16920,26 @@ index 0000000..56fffa0
 +    val memories = settings.memories
 +
 +    // 正在编辑的那条（null = 没在编辑）
++    var query by remember { mutableStateOf("") }
 +    var editing by remember { mutableStateOf<MemoryItem?>(null) }
 +    var creating by remember { mutableStateOf(false) }
 +
 +    fun save(item: MemoryItem) {
-+        val list = settings.memories.toMutableList()
-+        val index = list.indexOfFirst { it.id == item.id }
-+        val stamped = item.copy(updatedAt = System.currentTimeMillis())
-+        if (index >= 0) list[index] = stamped else list.add(stamped)
-+        vm.updateSettings(vm.settings.value.copy(memories = list))
++        val withId = if (item.id.isBlank()) {
++            item.copy(id = java.util.UUID.randomUUID().toString())
++        } else {
++            item
++        }
++        val stamped = withId.copy(updatedAt = System.currentTimeMillis())
++        val latest = vm.settings.value.memories.toMutableList()
++        val index = latest.indexOfFirst { it.id == withId.id }
++        if (index >= 0) latest[index] = stamped else latest.add(stamped)
++        vm.updateSettings(vm.settings.value.copy(memories = latest))
 +    }
 +
 +    fun delete(item: MemoryItem) {
-+        vm.updateSettings(
-+            vm.settings.value.copy(memories = settings.memories.filterNot { it.id == item.id })
-+        )
++        val latest = vm.settings.value.memories.filterNot { it.id == item.id }
++        vm.updateSettings(vm.settings.value.copy(memories = latest))
 +    }
 +
 +    fun toggleLock(item: MemoryItem) {
@@ -16867,6 +16989,16 @@ index 0000000..56fffa0
 +            contentPadding = contentPadding,
 +            verticalArrangement = Arrangement.spacedBy(16.dp),
 +        ) {
++            item {
++                OutlinedTextField(
++                    value = query,
++                    onValueChange = { query = it },
++                    label = { Text("搜索记忆（标题 / 内容 / 标签）") },
++                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
++                    singleLine = true,
++                )
++            }
++
 +            item {
 +                CardGroup(
 +                    modifier = Modifier.padding(horizontal = 8.dp),
@@ -16932,54 +17064,87 @@ index 0000000..56fffa0
 +                }
 +            }
 +
-+            // 锁定的排前面
-+            val sorted = memories.sortedWith(
-+                compareByDescending<MemoryItem> { it.locked }.thenByDescending { it.updatedAt }
-+            )
++            // 搜索过滤
++            val keyword = query.trim()
++            val filtered = if (keyword.isBlank()) {
++                memories
++            } else {
++                memories.filter {
++                    it.title.contains(keyword, ignoreCase = true) ||
++                        it.content.contains(keyword, ignoreCase = true) ||
++                        it.tags.contains(keyword, ignoreCase = true) ||
++                        it.folder.contains(keyword, ignoreCase = true)
++                }
++            }
 +
-+            item {
-+                CardGroup(
-+                    modifier = Modifier.padding(horizontal = 8.dp),
-+                    title = { Text("全部记忆（${memories.size} 条）") },
-+                ) {
-+                    sorted.forEach { memory ->
-+                        item(
-+                            headlineContent = {
-+                                Text(
-+                                    (if (memory.locked) "🔒 " else "") + memory.title.ifBlank { "未命名" }
-+                                )
-+                            },
-+                            supportingContent = {
-+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-+                                    if (memory.content.isNotBlank()) {
++            // 按文件夹分组；「未分类」放最后
++            val groups = filtered
++                .groupBy { it.folder.ifBlank { "" } }
++                .toList()
++                .sortedWith(compareBy({ it.first.isBlank() }, { it.first }))
++
++            if (filtered.isEmpty() && keyword.isNotBlank()) {
++                item {
++                    Text(
++                        "没有匹配「$keyword」的记忆。",
++                        style = MaterialTheme.typography.bodySmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        modifier = Modifier.padding(horizontal = 16.dp),
++                    )
++                }
++            }
++
++            groups.forEach { (folderName, items) ->
++                item {
++                    CardGroup(
++                        modifier = Modifier.padding(horizontal = 8.dp),
++                        title = {
++                            Text(
++                                (if (folderName.isBlank()) "未分类" else folderName) +
++                                    "（${items.size} 条）"
++                            )
++                        },
++                    ) {
++                        items.sortedWith(
++                            compareByDescending<MemoryItem> { it.locked }.thenByDescending { it.updatedAt }
++                        ).forEach { memory ->
++                            item(
++                                headlineContent = {
++                                    Text(
++                                        (if (memory.locked) "🔒 " else "") + memory.title.ifBlank { "未命名" }
++                                    )
++                                },
++                                supportingContent = {
++                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
++                                        if (memory.content.isNotBlank()) {
++                                            Text(
++                                                memory.content,
++                                                maxLines = 3,
++                                                style = MaterialTheme.typography.bodySmall,
++                                            )
++                                        }
++                                        val meta = buildList {
++                                            if (memory.tags.isNotBlank()) add(memory.tags)
++                                            add("重要 ${(memory.importance * 100).roundToInt()}%")
++                                        }.joinToString(" · ")
 +                                        Text(
-+                                            memory.content,
-+                                            maxLines = 3,
-+                                            style = MaterialTheme.typography.bodySmall,
++                                            meta,
++                                            style = MaterialTheme.typography.labelSmall,
++                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
 +                                        )
 +                                    }
-+                                    val meta = buildList {
-+                                        if (memory.tags.isNotBlank()) add(memory.tags)
-+                                        if (memory.folder.isNotBlank()) add(memory.folder)
-+                                        add("重要 ${(memory.importance * 100).roundToInt()}%")
-+                                    }.joinToString(" · ")
-+                                    Text(
-+                                        meta,
-+                                        style = MaterialTheme.typography.labelSmall,
-+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-+                                    )
-+                                }
-+                            },
-+                            trailingContent = {
-+                                Row(verticalAlignment = Alignment.CenterVertically) {
-+                                    TextButton(onClick = { toggleLock(memory) }) {
-+                                        Text(if (memory.locked) "解锁" else "锁定")
++                                },
++                                trailingContent = {
++                                    Row(verticalAlignment = Alignment.CenterVertically) {
++                                        TextButton(onClick = { toggleLock(memory) }) {
++                                            Text(if (memory.locked) "解锁" else "锁定")
++                                        }
++                                        TextButton(onClick = { editing = memory }) { Text("改") }
++                                        TextButton(onClick = { delete(memory) }) { Text("删") }
 +                                    }
-+                                    TextButton(onClick = { editing = memory }) { Text("改") }
-+                                    TextButton(onClick = { delete(memory) }) { Text("删") }
-+                                }
-+                            },
-+                        )
++                                },
++                            )
++                        }
 +                    }
 +                }
 +            }
