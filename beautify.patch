@@ -13275,22 +13275,36 @@ index 989e2dc..028f1a0 100644
                                  TextButton(
                                      onClick = { navController.navigate(Screen.Prompts) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
-index cdb0cea..e547ac9 100644
+index cdb0cea..019b4f9 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
-@@ -15,6 +15,11 @@ import androidx.compose.material3.Switch
+@@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.assistant.detail
+ 
+ import android.Manifest
+ import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Row
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.fillMaxSize
+@@ -12,9 +13,17 @@ import androidx.compose.foundation.verticalScroll
+ import androidx.compose.material3.LargeFlexibleTopAppBar
+ import androidx.compose.material3.Scaffold
+ import androidx.compose.material3.Switch
++import androidx.compose.material3.TextButton
  import androidx.compose.material3.Text
  import androidx.compose.material3.TopAppBarDefaults
  import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.rememberCoroutineScope
 +import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.material3.AlertDialog
 +import kotlinx.coroutines.launch
++import androidx.compose.runtime.setValue
  import androidx.compose.runtime.getValue
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.input.nestedscroll.nestedScroll
-@@ -127,7 +132,89 @@ private fun AssistantLocalToolContent(
+@@ -127,7 +136,89 @@ private fun AssistantLocalToolContent(
              .imePadding(),
          verticalArrangement = Arrangement.spacedBy(12.dp)
      ) {
@@ -13380,7 +13394,7 @@ index cdb0cea..e547ac9 100644
              item(
                  headlineContent = {
                      Text(stringResource(R.string.assistant_page_local_tools_javascript_engine_title))
-@@ -229,3 +316,16 @@ private fun AssistantLocalToolContent(
+@@ -229,3 +320,16 @@ private fun AssistantLocalToolContent(
          }
      }
  }
