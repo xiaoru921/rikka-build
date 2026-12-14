@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 25c4d85..edbe399 100644
+index 25c4d85..9290efa 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -23,7 +23,12 @@ android {
@@ -16,11 +16,31 @@ index 25c4d85..edbe399 100644
          minSdk = 26
          targetSdk = 37
          versionCode = 188
+@@ -285,6 +290,10 @@ dependencies {
+     // mcp
+     implementation(libs.modelcontextprotocol.kotlin.sdk)
+ 
++    // Shizuku：借系统权限跑 shell（需要用户装 Shizuku 并授权）
++    implementation("dev.rikka.shizuku:api:13.1.5")
++    implementation("dev.rikka.shizuku:provider:13.1.5")
++
+     // jmDNS (mDNS/Bonjour for .local hostname)
+     implementation(libs.jmdns)
+ 
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 449f263..f182dcd 100644
+index 449f263..e27aa71 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -64,6 +64,21 @@
+@@ -3,6 +3,8 @@
+   xmlns:tools="http://schemas.android.com/tools">
+ 
+   <uses-permission android:name="android.permission.INTERNET" />
++  <!-- Shizuku：借系统权限跑 shell 命令 -->
++  <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+   <uses-permission android:name="android.permission.CAMERA" />
+   <uses-permission android:name="android.permission.RECORD_AUDIO" />
+   <uses-permission
+@@ -64,6 +66,21 @@
        android:exported="false"
        android:label="@string/title_activity_safe_mode"
        android:theme="@style/Theme.Rikkahub" />
@@ -42,6 +62,21 @@ index 449f263..f182dcd 100644
      <activity
        android:name=".RouteActivity"
        android:configChanges="keyboardHidden|orientation|screenSize"
+@@ -160,6 +177,14 @@
+         android:value="androidx.startup"
+         tools:node="remove" />
+     </provider>
++    <!-- Shizuku 的 provider：它靠这个把授权状态回传给 App -->
++    <provider
++      android:name="rikka.shizuku.ShizukuProvider"
++      android:authorities="${applicationId}.shizuku"
++      android:enabled="true"
++      android:exported="true"
++      android:multiprocess="false"
++      android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+   </application>
+ 
+ </manifest>
 diff --git a/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt b/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
 index 173c9d8..d466dd5 100644
 --- a/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
@@ -1600,7 +1635,7 @@ index bef7871..02df7ff 100644
 +    data object Stats : Screen
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
-index 8cbf970..36a6c80 100644
+index 8cbf970..7ae0583 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 @@ -28,6 +28,7 @@ class InvalidMcpServerNamesException(val names: List<String>) :
@@ -1611,7 +1646,7 @@ index 8cbf970..36a6c80 100644
      private val memoryRepository: MemoryRepository,
      private val conversationRepository: ConversationRepository,
      private val localTools: LocalTools,
-@@ -56,6 +57,16 @@ class ChatToolFactory(
+@@ -56,6 +57,18 @@ class ChatToolFactory(
                  )
              )
          }
@@ -1625,6 +1660,8 @@ index 8cbf970..36a6c80 100644
 +                )
 +            )
 +        }
++        // Shizuku shell：默认关，助手详情里手动开
++        addAll(buildShellTools(json = json, enabled = assistant.enableShellTool))
          if (shouldUseExternalWebSearch(assistant, model)) {
              addAll(createSearchTools(settings))
          }
@@ -1813,6 +1850,81 @@ index 0000000..236b99a
 +        },
 +    ),
 +)
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt
+new file mode 100644
+index 0000000..7b290b3
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt
+@@ -0,0 +1,69 @@
++package me.rerere.rikkahub.data.ai.tools
++
++import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.rikkahub.utils.ShizukuShell
++
++/** 危险命令：命中就先拒绝，不交给 shell。 */
++private val DANGEROUS_PATTERNS = listOf(
++    "rm -rf /", "rm -rf /*", "mkfs", "format ", "dd if=",
++    "reboot", "shutdown", "poweroff",
++    "pm uninstall", "pm clear", "pm disable",
++    "wipe data", "factory reset",
++)
++
++/**
++ * 借 Shizuku 跑 shell 的工具。
++ *
++ * 只给一个 `run_shell`：跟你在电脑上 `adb shell` 里能做的一样。
++ * 危险命令在进 shell 之前就拦掉——它删东西不会问你，得先挡一道。
++ */
++fun buildShellTools(
++    json: Json,
++    enabled: Boolean,
++): List<Tool> {
++    if (!enabled) return emptyList()
++
++    return listOf(
++        Tool(
++            name = "run_shell",
++            description = "在设备上执行一条 shell 命令并返回输出（借 Shizuku 的权限）。",
++            parameters = {
++                InputSchema.Obj(
++                    properties = buildJsonObject {
++                        put("command", buildJsonObject {
++                            put("type", "string")
++                            put("description", "要执行的命令，例如 ls /sdcard")
++                        })
++                    },
++                    required = listOf("command")
++                )
++            },
++            execute = {
++                val p = it.jsonObject
++                val command = p["command"]?.jsonPrimitive?.contentOrNull
++                    ?: return@execute listOf(UIMessagePart.Text("""{"success":false,"error":"command is required"}"""))
++
++                val lowered = command.lowercase()
++                val blocked = DANGEROUS_PATTERNS.firstOrNull { lowered.contains(it) }
++                if (blocked != null) {
++                    return@execute listOf(
++                        UIMessagePart.Text(
++                            """{"success":false,"error":"命令被拦下：包含 \"$blocked\"，这类操作不可逆，请让用户自己执行"}"""
++                        )
++                    )
++                }
++
++                val output = ShizukuShell.exec(command)
++                listOf(UIMessagePart.Text(output))
++            },
++        ),
++    )
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
 new file mode 100644
 index 0000000..e5deded
@@ -3176,7 +3288,7 @@ index 0000000..ef4ca31
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt b/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt
-index e49be76..83438cf 100644
+index e49be76..27498be 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt
 @@ -6,6 +6,9 @@ import me.rerere.ai.core.MessageRole
@@ -3189,16 +3301,18 @@ index e49be76..83438cf 100644
  import me.rerere.ai.core.ReasoningLevel
  import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
  import me.rerere.rikkahub.utils.SimpleCache
-@@ -27,6 +30,8 @@ data class Assistant(
+@@ -27,6 +30,10 @@ data class Assistant(
      val contextMessageLimit: Int = 0,
      val streamOutput: Boolean = true,
      val enableMemory: Boolean = false,
 +    // 节点式记忆库的四个工具（create/update/delete/list_memory）
 +    val enableNodeMemory: Boolean = true,
++    // 借 Shizuku 跑 shell 的命令工具
++    val enableShellTool: Boolean = false,
      val useGlobalMemory: Boolean = false, // 使用全局共享记忆而非助手隔离记忆
      val enableRecentChatsReference: Boolean = false,
      val messageTemplate: String = "{{ message }}",
-@@ -43,6 +48,9 @@ data class Assistant(
+@@ -43,6 +50,9 @@ data class Assistant(
      val workspaceId: Uuid? = null,
      val background: String? = null, // 聊天页背景图地址(本地文件 URI 或网络 URL), 为 null 时无背景
      val backgroundOpacity: Float = 1.0f, // 背景图不透明度(0~1)
@@ -3208,7 +3322,7 @@ index e49be76..83438cf 100644
      val useGradientBackground: Boolean = false, // 开启后聊天页使用动态渐变背景
      val modeInjectionIds: Set<Uuid> = emptySet(),      // 关联的模式注入 ID
      val lorebookIds: Set<Uuid> = emptySet(),            // 关联的 Lorebook ID
-@@ -99,10 +107,54 @@ private fun compileRegexCached(pattern: String): Regex? {
+@@ -99,10 +109,54 @@ private fun compileRegexCached(pattern: String): Regex? {
  fun String.replaceRegexes(
      assistant: Assistant?,
      scope: AssistantAffectScope,
@@ -3266,7 +3380,7 @@ index e49be76..83438cf 100644
      return assistant.regexes.fold(this) { acc, regex ->
          if (regex.enabled && regex.visualOnly == visual && regex.affectingScope.contains(scope)) {
              val compiled = compileRegexCached(regex.findRegex) ?: return@fold acc
-@@ -174,6 +226,8 @@ sealed class PromptInjection {
+@@ -174,6 +228,8 @@ sealed class PromptInjection {
          override val content: String = "",
          override val injectDepth: Int = 4,
          override val role: MessageRole = MessageRole.USER,
@@ -3275,7 +3389,7 @@ index e49be76..83438cf 100644
      ) : PromptInjection()
  
      /**
-@@ -208,6 +262,8 @@ data class Lorebook(
+@@ -208,6 +264,8 @@ data class Lorebook(
      val description: String = "",
      val enabled: Boolean = true,
      val entries: List<PromptInjection.RegexInjection> = emptyList(),
@@ -3284,7 +3398,7 @@ index e49be76..83438cf 100644
  )
  
  /**
-@@ -270,3 +326,20 @@ fun getTriggeredInjections(
+@@ -270,3 +328,20 @@ fun getTriggeredInjections(
          .filter { it.isTriggered(context) }
          .sortedByDescending { it.priority }
  }
@@ -13021,10 +13135,10 @@ index 989e2dc..028f1a0 100644
                                  TextButton(
                                      onClick = { navController.navigate(Screen.Prompts) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
-index cdb0cea..27ca99b 100644
+index cdb0cea..72e8e0b 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
-@@ -128,6 +128,18 @@ private fun AssistantLocalToolContent(
+@@ -128,6 +128,30 @@ private fun AssistantLocalToolContent(
          verticalArrangement = Arrangement.spacedBy(12.dp)
      ) {
          CardGroup {
@@ -13037,6 +13151,18 @@ index cdb0cea..27ca99b 100644
 +                    Switch(
 +                        checked = assistant.enableNodeMemory,
 +                        onCheckedChange = { onUpdate(assistant.copy(enableNodeMemory = it)) },
++                    )
++                },
++            )
++            item(
++                headlineContent = { Text("Shizuku 命令工具") },
++                supportingContent = {
++                    Text("让助手跑 shell 命令（要装 Shizuku 并授权）。危险命令会被拦下。")
++                },
++                trailingContent = {
++                    Switch(
++                        checked = assistant.enableShellTool,
++                        onCheckedChange = { onUpdate(assistant.copy(enableShellTool = it)) },
 +                    )
 +                },
 +            )
@@ -16377,193 +16503,6 @@ index 0000000..d3fcbaa
 +        )
 +    }
 +}
-diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt
-new file mode 100644
-index 0000000..3bcb6c1
---- /dev/null
-+++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt
-@@ -0,0 +1,181 @@
-+package me.rerere.rikkahub.ui.pages.setting
-+
-+import androidx.compose.foundation.Canvas
-+import androidx.compose.foundation.background
-+import androidx.compose.foundation.border
-+import androidx.compose.foundation.gestures.detectTapGestures
-+import androidx.compose.foundation.gestures.detectTransformGestures
-+import androidx.compose.foundation.layout.Box
-+import androidx.compose.foundation.layout.BoxWithConstraints
-+import androidx.compose.foundation.layout.fillMaxSize
-+import androidx.compose.foundation.layout.padding
-+import androidx.compose.foundation.layout.widthIn
-+import androidx.compose.foundation.shape.RoundedCornerShape
-+import androidx.compose.material3.MaterialTheme
-+import androidx.compose.material3.Text
-+import androidx.compose.runtime.Composable
-+import androidx.compose.runtime.getValue
-+import androidx.compose.runtime.mutableStateOf
-+import androidx.compose.runtime.remember
-+import androidx.compose.runtime.setValue
-+import androidx.compose.ui.Alignment
-+import androidx.compose.ui.Modifier
-+import androidx.compose.ui.geometry.Offset
-+import androidx.compose.ui.geometry.Rect
-+import androidx.compose.ui.graphics.Color
-+import androidx.compose.ui.graphics.PathEffect
-+import androidx.compose.ui.graphics.graphicsLayer
-+import androidx.compose.ui.input.pointer.pointerInput
-+import androidx.compose.ui.layout.onSizeChanged
-+import androidx.compose.ui.platform.LocalDensity
-+import androidx.compose.ui.text.font.FontWeight
-+import androidx.compose.ui.text.style.TextAlign
-+import androidx.compose.ui.unit.dp
-+import androidx.compose.ui.unit.sp
-+import me.rerere.rikkahub.data.model.MemoryItem
-+import kotlin.math.PI
-+import kotlin.math.cos
-+import kotlin.math.sin
-+
-+private const val WORLD_CENTER = 1400f
-+
-+/**
-+ * 记忆库画布。
-+ *
-+ * 缩放/平移照 Operit 的做法：
-+ *   offset = (offset - centroid) * (newScale / oldScale) + centroid + pan
-+ * 也就是「以两根手指的中心为锚点缩放」，所以手指中间那块不会跑。
-+ */
-+@Composable
-+fun MemoryGraphView(
-+    memories: List<MemoryItem>,
-+    onMove: (MemoryItem, Float, Float) -> Unit,
-+    onOpen: (MemoryItem) -> Unit,
-+    modifier: Modifier = Modifier,
-+) {
-+    var scale by remember { mutableStateOf(1f) }
-+    var offset by remember { mutableStateOf<Offset?>(null) }
-+    var canvasSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-+    // 长按拖动的临时位置
-+    var dragId by remember { mutableStateOf<String?>(null) }
-+    var dragPos by remember { mutableStateOf(Offset.Zero) }
-+
-+    if (memories.isEmpty()) {
-+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-+            Text(
-+                "这里还没有记忆。",
-+                style = MaterialTheme.typography.bodySmall,
-+                color = MaterialTheme.colorScheme.onSurfaceVariant,
-+            )
-+        }
-+        return
-+    }
-+
-+    val placed = remember(memories.map { it.id to (it.x to it.y) }) {
-+        val resolved = mutableMapOf<String, Offset>()
-+        val pending = memories.filter { it.x < 0f || it.y < 0f }
-+        memories.filter { it.x >= 0f && it.y >= 0f }.forEach {
-+            resolved[it.id] = Offset(it.x, it.y)
-+        }
-+        val groups = pending.groupBy { it.folder.ifBlank { "未分类" } }.entries.toList()
-+        groups.forEachIndexed { gi, (_, items) ->
-+            val clusterAngle = if (groups.size == 1) 0.0 else (gi.toDouble() / groups.size) * 2 * PI
-+            val cx = WORLD_CENTER + cos(clusterAngle).toFloat() * 620f
-+            val cy = WORLD_CENTER + sin(clusterAngle).toFloat() * 620f
-+            items.forEachIndexed { i, m ->
-+                val a = (i.toDouble() / items.size.coerceAtLeast(1)) * 2 * PI
-+                val r = 200f + 30f * (i % 2)
-+                resolved[m.id] = Offset(cx + cos(a).toFloat() * r, cy + sin(a).toFloat() * r)
-+            }
-+        }
-+        resolved
-+    }
-+
-+    val density = LocalDensity.current
-+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-+    val nodeBg = MaterialTheme.colorScheme.surfaceContainerHigh
-+    val nodeBorder = Color(0x33777777)
-+
-+    Box(modifier = modifier.fillMaxSize().onSizeChanged { canvasSize = it }) {
-+        val viewW = canvasSize.width.toFloat()
-+        val viewH = canvasSize.height.toFloat()
-+        val ready = viewW > 0f && viewH > 0f
-+
-+        if (!ready) return@Box
-+        // 第一次进来：把世界中心摆到屏幕正中
-+        val curOffset = offset ?: Offset(viewW / 2f - WORLD_CENTER * scale, viewH / 2f - WORLD_CENTER * scale)
-+
-+        fun posOf(m: MemoryItem): Offset =
-+            if (dragId == m.id) dragPos else (placed[m.id] ?: Offset(WORLD_CENTER, WORLD_CENTER))
-+
-+        fun toScreen(w: Offset): Offset = w * scale + curOffset
-+
-+        // 1) 连线
-+        Canvas(modifier = Modifier.fillMaxSize()) {
-+            memories.groupBy { it.folder.ifBlank { "未分类" } }.forEach { (_, group) ->
-+                if (group.size < 2) return@forEach
-+                for (i in 0 until group.size - 1) {
-+                    drawLine(
-+                        color = Color(0x55777777),
-+                        start = toScreen(posOf(group[i])),
-+                        end = toScreen(posOf(group[i + 1])),
-+                        strokeWidth = 1.5f,
-+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
-+                    )
-+                }
-+            }
-+        }
-+
-+        // 2) 节点（用绝对定位画，点击/长按都在同一个手势层里判断）
-+        memories.forEach { m ->
-+            val p = toScreen(posOf(m))
-+            Box(
-+                modifier = Modifier
-+                    .graphicsLayer {
-+                        translationX = p.x
-+                        translationY = p.y
-+                    }
-+                    .widthIn(min = 90.dp, max = 180.dp)
-+                    .background(nodeBg, RoundedCornerShape(8.dp))
-+                    .border(1.dp, nodeBorder, RoundedCornerShape(8.dp))
-+                    .padding(horizontal = 8.dp, vertical = 5.dp),
-+            ) {
-+                Text(
-+                    text = (if (m.locked) "🔒 " else "") + m.title.ifBlank { "未命名" },
-+                    fontSize = 10.sp,
-+                    fontWeight = FontWeight.Medium,
-+                    textAlign = TextAlign.Center,
-+                    color = MaterialTheme.colorScheme.onSurface,
-+                    maxLines = 3,
-+                )
-+            }
-+        }
-+
-+        // 3) 手势层：缩放/平移/点击/长按拖节点
-+        Box(
-+            modifier = Modifier
-+                .fillMaxSize()
-+                .pointerInput(memories) {
-+                    detectTransformGestures { centroid, pan, zoom, _ ->
-+                        val oldScale = scale
-+                        val newScale = (scale * zoom).coerceIn(0.2f, 5f)
-+                        val base = offset ?: Offset(viewW / 2f - WORLD_CENTER * oldScale, viewH / 2f - WORLD_CENTER * oldScale)
-+                        offset = (base - centroid) * (newScale / oldScale) + centroid + pan
-+                        scale = newScale
-+                    }
-+                }
-+                .pointerInput(memories) {
-+                    detectTapGestures { tap ->
-+                        val hit = memories.findLast { m ->
-+                            val s = toScreen(posOf(m))
-+                            val halfW = 90.dp.toPx()
-+                            val halfH = 30.dp.toPx()
-+                            Rect(s.x - halfW, s.y - halfH, s.x + halfW, s.y + halfH).contains(tap)
-+                        }
-+                        if (hit != null) onOpen(hit)
-+                    }
-+                },
-+        )
-+        }
-+}
-+
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingDecorPresetsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingDecorPresetsPage.kt
 new file mode 100644
 index 0000000..f711850
@@ -17469,10 +17408,10 @@ index 0000000..07a6520
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
 new file mode 100644
-index 0000000..161d4ff
+index 0000000..7cebaf1
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
-@@ -0,0 +1,428 @@
+@@ -0,0 +1,415 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -17525,7 +17464,6 @@ index 0000000..161d4ff
 +    // 当前在看哪个库："" = 全局，否则是助手 id
 +    var activeOwner by remember { mutableStateOf("") }
 +    var query by remember { mutableStateOf("") }
-+    var graphMode by remember { mutableStateOf(false) }
 +
 +    val memories = allMemories.filter { it.assistantId == activeOwner }
 +    var editing by remember { mutableStateOf<MemoryItem?>(null) }
@@ -17586,9 +17524,6 @@ index 0000000..161d4ff
 +                title = { Text("记忆库") },
 +                navigationIcon = { BackButton() },
 +                actions = {
-+                    TextButton(onClick = { graphMode = !graphMode }) {
-+                        Text(if (graphMode) "列表" else "图谱")
-+                    }
 +                    TextButton(onClick = { creating = true }) { Text("新增") }
 +                },
 +                scrollBehavior = scrollBehavior,
@@ -17598,15 +17533,6 @@ index 0000000..161d4ff
 +        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
 +        containerColor = CustomColors.topBarColors.containerColor,
 +    ) { contentPadding ->
-+        if (graphMode) {
-+            MemoryGraphView(
-+                memories = memories,
-+                onMove = { item, x, y -> save(item.copy(x = x, y = y)) },
-+                onOpen = { editing = it },
-+                modifier = Modifier.padding(contentPadding),
-+            )
-+            return@Scaffold
-+        }
 +        LazyColumn(
 +            modifier = Modifier.fillMaxSize(),
 +            contentPadding = contentPadding,
@@ -23263,6 +23189,122 @@ index cc84f61..737731d 100644
  // Set of Material typography styles to start with
  //val Typography = Typography(
  //    displayLargeEmphasized = base.displayLargeEmphasized.copy(
+diff --git a/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt b/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt
+new file mode 100644
+index 0000000..3a44bbc
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt
+@@ -0,0 +1,110 @@
++package me.rerere.rikkahub.utils
++
++import android.content.pm.PackageManager
++import android.util.Log
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
++import rikka.shizuku.Shizuku
++import java.io.BufferedReader
++import java.io.InputStreamReader
++
++/**
++ * 借 Shizuku 跑 shell 命令。
++ *
++ * Shizuku 本身不给我们新的权限，它只是把「adb shell 那个身份」借给 App 用——
++ * 所以能跑的命令跟你在电脑上 `adb shell` 里能跑的完全一样。
++ *
++ * **没有装 Shizuku、或者没授权，这里全部返回失败，不会崩。**
++ */
++object ShizukuShell {
++    private const val TAG = "ShizukuShell"
++    private const val REQUEST_CODE = 4001
++
++    /** Shizuku 服务在不在（装了且正在运行）。 */
++    fun isBinderAvailable(): Boolean = runCatching {
++        Shizuku.pingBinder()
++    }.getOrDefault(false)
++
++    /** 有没有拿到授权。 */
++    fun hasPermission(): Boolean = runCatching {
++        isBinderAvailable() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
++    }.getOrDefault(false)
++
++    /** 申请授权；回调在主线程。 */
++    fun requestPermission(onResult: (Boolean) -> Unit) {
++        if (!isBinderAvailable()) {
++            onResult(false)
++            return
++        }
++        if (hasPermission()) {
++            onResult(true)
++            return
++        }
++        runCatching {
++            Shizuku.addRequestPermissionResultListener(object :
++                Shizuku.OnRequestPermissionResultListener {
++                override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
++                    Shizuku.removeRequestPermissionResultListener(this)
++                    onResult(grantResult == PackageManager.PERMISSION_GRANTED)
++                }
++            })
++            Shizuku.requestPermission(REQUEST_CODE)
++        }.onFailure {
++            Log.w(TAG, "requestPermission failed", it)
++            onResult(false)
++        }
++    }
++
++    /**
++     * 跑一条命令，返回「合并后的输出」。
++     *
++     * 超时或者出错都会把原因写在返回值里，不抛异常——工具调用那边只看到一段文字。
++     */
++    suspend fun exec(command: String, timeoutMs: Long = 15_000L): String = withContext(Dispatchers.IO) {
++        if (!hasPermission()) {
++            return@withContext "错误：没有 Shizuku 授权（先装 Shizuku 并在这里授权）"
++        }
++
++        runCatching {
++            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
++            val out = StringBuilder()
++
++            // stderr 并到 stdout，免得丢错误信息
++            val reader = BufferedReader(InputStreamReader(process.inputStream))
++            val errReader = BufferedReader(InputStreamReader(process.errorStream))
++
++            val readerThread = Thread {
++                runCatching {
++                    reader.forEachLine { out.appendLine(it) }
++                }
++            }
++            val errThread = Thread {
++                runCatching {
++                    errReader.forEachLine { out.append("错误：").appendLine(it) }
++                }
++            }
++            readerThread.start()
++            errThread.start()
++
++            val finished = process.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
++            if (!finished) {
++                process.destroy()
++                return@runCatching out.toString() + "\n（超时 ${timeoutMs}ms，已终止）"
++            }
++            readerThread.join(1000)
++            errThread.join(1000)
++
++            val code = process.exitValue()
++            buildString {
++                append(out.toString().trimEnd())
++                if (code != 0) {
++                    if (isNotEmpty()) appendLine()
++                    append("（退出码 $code）")
++                }
++            }.ifBlank { "（没有输出）" }
++        }.getOrElse {
++            Log.w(TAG, "exec failed", it)
++            "错误：${it.message}"
++        }
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/utils/TimeUtil.kt b/app/src/main/java/me/rerere/rikkahub/utils/TimeUtil.kt
 index 1e6cdcf..8a538a5 100644
 --- a/app/src/main/java/me/rerere/rikkahub/utils/TimeUtil.kt
