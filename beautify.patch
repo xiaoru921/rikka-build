@@ -3573,12 +3573,74 @@ index 0000000..db0f2c5
 +        private const val KEY = "memories_v1"
 +    }
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/ProactiveStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/ProactiveStore.kt
+new file mode 100644
+index 0000000..32c574b
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/repository/ProactiveStore.kt
+@@ -0,0 +1,56 @@
++package me.rerere.rikkahub.data.repository
++
++import android.content.Context
++import android.util.Log
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.serialization.json.Json
++import me.rerere.rikkahub.data.service.ProactiveMessageSetting
++
++/**
++ * 主动消息配置的独立存储。
++ *
++ * 跟 [MemoryStore] 一样的理由：`Settings` 那份大 JSON 一旦哪次写坏，
++ * 整份都会回退默认——开关就"自己关了"。这里自己一份，不受影响。
++ */
++class ProactiveStore(context: Context) {
++    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++    private val json = Json {
++        ignoreUnknownKeys = true
++        encodeDefaults = true
++    }
++
++    private val _setting = MutableStateFlow(load())
++    val setting: StateFlow<ProactiveMessageSetting> = _setting
++
++    private fun load(): ProactiveMessageSetting {
++        val raw = prefs.getString(KEY, null) ?: return ProactiveMessageSetting()
++        return runCatching { json.decodeFromString(ProactiveMessageSetting.serializer(), raw) }
++            .onFailure { Log.w(TAG, "load failed", it) }
++            .getOrDefault(ProactiveMessageSetting())
++    }
++
++    fun save(value: ProactiveMessageSetting) {
++        val normalized = value.normalized()
++        _setting.value = normalized
++        runCatching {
++            prefs.edit()
++                .putString(KEY, json.encodeToString(ProactiveMessageSetting.serializer(), normalized))
++                .apply()
++        }.onFailure { Log.w(TAG, "save failed", it) }
++    }
++
++    init {
++        instance = this
++    }
++
++    companion object {
++        @Volatile
++        var instance: ProactiveStore? = null
++            private set
++
++        private const val TAG = "ProactiveStore"
++        private const val PREFS = "proactive_store"
++        private const val KEY = "setting_v1"
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..dd50092
+index 0000000..0b009b1
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,315 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -3698,8 +3760,9 @@ index 0000000..dd50092
 +        loopJob = null
 +    }
 +
-+    private suspend fun currentSetting(): ProactiveMessageSetting =
-+        settingsStore.settingsFlow.first().proactiveMessageSetting.normalized()
++    private fun currentSetting(): ProactiveMessageSetting =
++        (me.rerere.rikkahub.data.repository.ProactiveStore.instance
++            ?.setting?.value ?: ProactiveMessageSetting()).normalized()
 +
 +    private fun randomDelayMinutes(cfg: ProactiveMessageSetting): Long =
 +        (cfg.minIntervalMinutes + (0..(cfg.maxIntervalMinutes - cfg.minIntervalMinutes)).random()).toLong()
@@ -3709,7 +3772,7 @@ index 0000000..dd50092
 +     */
 +    suspend fun tick(): String? {
 +        val settings = settingsStore.settingsFlow.first()
-+        val cfg = settings.proactiveMessageSetting.normalized()
++        val cfg = currentSetting()
 +        if (!cfg.enabled) return null
 +
 +        _lastCheckAt.value = System.currentTimeMillis()
@@ -4757,15 +4820,16 @@ index 0000000..eda38db
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt b/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
-index cba723d..879f514 100644
+index cba723d..f312acc 100644
 --- a/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
-@@ -27,6 +27,20 @@ val appModule = module {
+@@ -27,6 +27,21 @@ val appModule = module {
          AppEventBus()
      }
  
 +    // 记忆库：独立存储，不跟 Settings 混在一起
 +    single { me.rerere.rikkahub.data.repository.MemoryStore(get()) }
++    single { me.rerere.rikkahub.data.repository.ProactiveStore(get()) }
 +
 +    // 主动消息执行器：App 里只有一个，设置页要能拿到它触发"试一次"
 +    single {
@@ -4781,7 +4845,7 @@ index cba723d..879f514 100644
      single {
          LocalTools(get(), get(), get(), get())
      }
-@@ -80,6 +94,7 @@ val appModule = module {
+@@ -80,6 +95,7 @@ val appModule = module {
      single {
          ChatToolFactory(
              json = get(),
@@ -16315,17 +16379,16 @@ index 0000000..d3fcbaa
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt
 new file mode 100644
-index 0000000..9dcdab4
+index 0000000..e7fd7f8
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,177 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.Canvas
 +import androidx.compose.foundation.background
 +import androidx.compose.foundation.border
-+import androidx.compose.foundation.clickable
-+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
++import androidx.compose.foundation.gestures.detectTapGestures
 +import androidx.compose.foundation.gestures.detectTransformGestures
 +import androidx.compose.foundation.layout.Box
 +import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16337,13 +16400,13 @@ index 0000000..9dcdab4
 +import androidx.compose.material3.Text
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.getValue
-+import androidx.compose.runtime.mutableFloatStateOf
-+import androidx.compose.runtime.mutableStateMapOf
++import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
 +import androidx.compose.runtime.setValue
 +import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.geometry.Offset
++import androidx.compose.ui.geometry.Rect
 +import androidx.compose.ui.graphics.Color
 +import androidx.compose.ui.graphics.PathEffect
 +import androidx.compose.ui.graphics.graphicsLayer
@@ -16358,17 +16421,14 @@ index 0000000..9dcdab4
 +import kotlin.math.cos
 +import kotlin.math.sin
 +
-+/** 画布的世界中心。节点默认撒在这附近，视图打开时也把这个点摆到屏幕正中。 */
 +private const val WORLD_CENTER = 1400f
 +
 +/**
-+ * 记忆库的可见画布。
++ * 记忆库画布。
 + *
-+ * 手势分工（避免互相抢）：
-+ *  - 双指：缩放
-+ *  - 单指左右上下拖：平移
-+ *  - 长按后拖：移动那一个节点
-+ *  - 轻点节点：打开编辑
++ * 缩放/平移照 Operit 的做法：
++ *   offset = (offset - centroid) * (newScale / oldScale) + centroid + pan
++ * 也就是「以两根手指的中心为锚点缩放」，所以手指中间那块不会跑。
 + */
 +@Composable
 +fun MemoryGraphView(
@@ -16377,11 +16437,11 @@ index 0000000..9dcdab4
 +    onOpen: (MemoryItem) -> Unit,
 +    modifier: Modifier = Modifier,
 +) {
-+    var scale by remember { mutableFloatStateOf(1f) }
-+    var panX by remember { mutableFloatStateOf(0f) }
-+    var panY by remember { mutableFloatStateOf(0f) }
-+
-+    val dragPos = remember { mutableStateMapOf<String, Offset>() }
++    var scale by remember { mutableStateOf(1f) }
++    var offset by remember { mutableStateOf<Offset?>(null) }
++    // 长按拖动的临时位置
++    var dragId by remember { mutableStateOf<String?>(null) }
++    var dragPos by remember { mutableStateOf(Offset.Zero) }
 +
 +    if (memories.isEmpty()) {
 +        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -16394,7 +16454,6 @@ index 0000000..9dcdab4
 +        return
 +    }
 +
-+    // 没摆过的：按文件夹分簇，各自围一圈
 +    val placed = remember(memories.map { it.id to (it.x to it.y) }) {
 +        val resolved = mutableMapOf<String, Offset>()
 +        val pending = memories.filter { it.x < 0f || it.y < 0f }
@@ -16409,10 +16468,7 @@ index 0000000..9dcdab4
 +            items.forEachIndexed { i, m ->
 +                val a = (i.toDouble() / items.size.coerceAtLeast(1)) * 2 * PI
 +                val r = 200f + 30f * (i % 2)
-+                resolved[m.id] = Offset(
-+                    cx + cos(a).toFloat() * r,
-+                    cy + sin(a).toFloat() * r,
-+                )
++                resolved[m.id] = Offset(cx + cos(a).toFloat() * r, cy + sin(a).toFloat() * r)
 +            }
 +        }
 +        resolved
@@ -16427,14 +16483,13 @@ index 0000000..9dcdab4
 +        val viewW = with(density) { maxWidth.toPx() }
 +        val viewH = with(density) { maxHeight.toPx() }
 +
-+        // 世界 → 屏幕：先把世界中心摆到屏幕中心，再叠加用户平移和缩放
-+        fun toScreen(w: Offset): Offset = Offset(
-+            viewW / 2f + (w.x - WORLD_CENTER + panX) * scale,
-+            viewH / 2f + (w.y - WORLD_CENTER + panY) * scale,
-+        )
++        // 第一次进来：把世界中心摆到屏幕正中
++        val curOffset = offset ?: Offset(viewW / 2f - WORLD_CENTER * scale, viewH / 2f - WORLD_CENTER * scale)
 +
 +        fun posOf(m: MemoryItem): Offset =
-+            dragPos[m.id] ?: placed[m.id] ?: Offset(WORLD_CENTER, WORLD_CENTER)
++            if (dragId == m.id) dragPos else (placed[m.id] ?: Offset(WORLD_CENTER, WORLD_CENTER))
++
++        fun toScreen(w: Offset): Offset = w * scale + curOffset
 +
 +        // 1) 连线
 +        Canvas(modifier = Modifier.fillMaxSize()) {
@@ -16452,7 +16507,7 @@ index 0000000..9dcdab4
 +            }
 +        }
 +
-+        // 2) 节点
++        // 2) 节点（用绝对定位画，点击/长按都在同一个手势层里判断）
 +        memories.forEach { m ->
 +            val p = toScreen(posOf(m))
 +            Box(
@@ -16464,23 +16519,6 @@ index 0000000..9dcdab4
 +                    .widthIn(min = 90.dp, max = 180.dp)
 +                    .background(nodeBg, RoundedCornerShape(8.dp))
 +                    .border(1.dp, nodeBorder, RoundedCornerShape(8.dp))
-+                    .clickable { onOpen(m) }
-+                    .pointerInput(m.id) {
-+                        detectDragGesturesAfterLongPress(
-+                            onDragEnd = {
-+                                val d = dragPos.remove(m.id)
-+                                if (d != null) onMove(m, d.x, d.y)
-+                            },
-+                        ) { change, delta ->
-+                            change.consume()
-+                            val cur = posOf(m)
-+                            // delta 是屏幕像素，除以缩放换成世界坐标
-+                            dragPos[m.id] = Offset(
-+                                cur.x + delta.x / scale,
-+                                cur.y + delta.y / scale,
-+                            )
-+                        }
-+                    }
 +                    .padding(horizontal = 8.dp, vertical = 5.dp),
 +            ) {
 +                Text(
@@ -16494,31 +16532,34 @@ index 0000000..9dcdab4
 +            }
 +        }
 +
-+        // 3) 手势层：放在最上面，但用 matchParentSize 只接空白处
++        // 3) 手势层：缩放/平移/点击/长按拖节点
 +        Box(
 +            modifier = Modifier
 +                .fillMaxSize()
-+                .pointerInput(Unit) {
-+                    detectTransformGestures(
-+                        panZoomLock = false,
-+                    ) { _, pan, zoom, _ ->
-+                        scale = (scale * zoom).coerceIn(0.25f, 3f)
-+                        panX += pan.x / scale
-+                        panY += pan.y / scale
++                .pointerInput(memories) {
++                    detectTransformGestures { centroid, pan, zoom, _ ->
++                        val oldScale = scale
++                        val newScale = (scale * zoom).coerceIn(0.2f, 5f)
++                        val base = offset ?: Offset(size.width / 2f - WORLD_CENTER * oldScale, size.height / 2f - WORLD_CENTER * oldScale)
++                        offset = (base - centroid) * (newScale / oldScale) + centroid + pan
++                        scale = newScale
 +                    }
 +                }
++                .pointerInput(memories) {
++                    detectTapGestures { tap ->
++                        val hit = memories.findLast { m ->
++                            val s = toScreen(posOf(m))
++                            val halfW = 90.dp.toPx()
++                            val halfH = 30.dp.toPx()
++                            Rect(s.x - halfW, s.y - halfH, s.x + halfW, s.y + halfH).contains(tap)
++                        }
++                        if (hit != null) onOpen(hit)
++                    }
++                },
 +        )
-+
-+        Text(
-+            text = "双指缩放 · 单指拖空白平移 · 长按拖框换位置 · 轻点看详情",
-+            fontSize = 10.sp,
-+            color = labelColor,
-+            modifier = Modifier
-+                .align(Alignment.BottomCenter)
-+                .padding(bottom = 8.dp),
-+        )
-+    }
++        }
 +}
++
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingDecorPresetsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingDecorPresetsPage.kt
 new file mode 100644
 index 0000000..f711850
@@ -21798,10 +21839,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..632eae4
+index 0000000..39f8106
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,426 @@
+@@ -0,0 +1,423 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -21851,16 +21892,13 @@ index 0000000..632eae4
 +    val runner: me.rerere.rikkahub.data.service.ProactiveMessageRunner = koinInject()
 +    val conversationRepository: me.rerere.rikkahub.data.repository.ConversationRepository = koinInject()
 +    val settings by vm.settings.collectAsStateWithLifecycle()
-+    var setting by remember(settings.proactiveMessageSetting) {
-+        mutableStateOf(settings.proactiveMessageSetting)
-+    }
++    val store: me.rerere.rikkahub.data.repository.ProactiveStore = koinInject()
++    val stored by store.setting.collectAsStateWithLifecycle()
++    val setting = stored
 +
 +    fun update(value: me.rerere.rikkahub.data.service.ProactiveMessageSetting) {
-+        val normalized = value.normalized()
-+        setting = normalized
-+        // 必须拿「最新的那一份 settings」再改，不能用手上这个快照——
-+        // 连点两下（先开开关、再选助手）时，第二下会拿旧快照把第一下盖掉。
-+        vm.updateSettings(vm.settings.value.copy(proactiveMessageSetting = normalized))
++        // 存在独立文件里，不碰 Settings
++        store.save(value)
 +    }
 +
 +    var pickingAssistant by remember { mutableStateOf(false) }
