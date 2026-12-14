@@ -4394,7 +4394,7 @@ index 0000000..32c574b
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..4f7d23f
+index 0000000..969cb20
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 @@ -0,0 +1,389 @@
@@ -4660,7 +4660,7 @@ index 0000000..4f7d23f
 +     * 她写了日记 / 发了朋友圈 → 自动给 AI 发一条消息让它去看。
 +     * **不看主动消息开关**，只要调用了就发。
 +     */
-+    suspend fun notifyCompanion(kind: String, title: String, content: String) {
++    suspend fun notifyCompanion(kind: String, noticeTitle: String, noticeBody: String) {
 +        runCatching {
 +            val settings = settingsStore.settingsFlow.first()
 +            val assistant = settings.getCurrentAssistant()
@@ -4686,9 +4686,9 @@ index 0000000..4f7d23f
 +            }
 +
 +            val notice = when (kind) {
-+                "diary" -> "她刚写了一篇日记：《$title》。\n\n$content"
-+                "moment" -> "她刚发了一条朋友圈：「$content」"
-+                else -> content
++                "diary" -> "她刚写了一篇日记：《$noticeTitle》。\n\n$noticeBody"
++                "moment" -> "她刚发了一条朋友圈：「$noticeBody」"
++                else -> noticeBody
 +            }
 +            val systemPrompt = "她刚在你们的地方记了东西，系统把这件事告诉你。" +
 +                    "用两三句话自然地回应她（她刚写的是：$notice）。别太客套。"
