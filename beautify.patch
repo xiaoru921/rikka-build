@@ -4394,10 +4394,10 @@ index 0000000..32c574b
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..0b009b1
+index 0000000..4f7d23f
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,389 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -4654,6 +4654,80 @@ index 0000000..0b009b1
 +        }.onFailure { Log.w(TAG, "notify failed", it) }
 +
 +        return text
++    }
++
++    /**
++     * 她写了日记 / 发了朋友圈 → 自动给 AI 发一条消息让它去看。
++     * **不看主动消息开关**，只要调用了就发。
++     */
++    suspend fun notifyCompanion(kind: String, title: String, content: String) {
++        runCatching {
++            val settings = settingsStore.settingsFlow.first()
++            val assistant = settings.getCurrentAssistant()
++            val target = runCatching {
++                conversationRepository.getRecentConversations(assistant.id, limit = 1)
++                    .firstOrNull()
++                    ?.let { conversationRepository.getConversationById(it.id) }
++            }.getOrNull() ?: return
++
++            val model = settings.findModelById(assistant.chatModelId)
++                ?: settings.findModelById(settings.chatModelId) ?: return
++            val providerSetting = model.findProvider(settings.providers) ?: return
++            val provider = providerManager.getProviderByType(providerSetting)
++
++            val history = target.messageNodes.takeLast(6).mapNotNull { node ->
++                val m = node.currentMessage
++                val text = m.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
++                if (text.isBlank()) null else when (m.role) {
++                    MessageRole.USER -> UIMessage.user(text)
++                    MessageRole.ASSISTANT -> UIMessage.assistant(text)
++                    else -> null
++                }
++            }
++
++            val notice = when (kind) {
++                "diary" -> "她刚写了一篇日记：《$title》。\n\n$content"
++                "moment" -> "她刚发了一条朋友圈：「$content」"
++                else -> content
++            }
++            val systemPrompt = "她刚在你们的地方记了东西，系统把这件事告诉你。" +
++                    "用两三句话自然地回应她（她刚写的是：$notice）。别太客套。"
++
++            val result = runCatching {
++                provider.generateText(
++                    providerSetting = providerSetting,
++                    messages = history + listOf(
++                        UIMessage.system(systemPrompt),
++                        UIMessage.user("（系统提示：$notice）"),
++                    ),
++                    params = TextGenerationParams(model = model),
++                )
++            }.getOrNull() ?: return
++
++            val text = result.message.parts.filterIsInstance<UIMessagePart.Text>()
++                .joinToString("") { it.text }.trim()
++            if (text.isBlank()) return
++
++            val newNode = UIMessage(
++                role = MessageRole.ASSISTANT,
++                parts = listOf(UIMessagePart.Text(text)),
++                modelId = model.id,
++            ).toMessageNode()
++            chatService.saveConversation(target.id, target.copy(messageNodes = target.messageNodes + newNode))
++
++            runCatching {
++                context.sendNotification(
++                    channelId = me.rerere.rikkahub.CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID,
++                    notificationId = NOTIFICATION_ID,
++                ) {
++                    title = assistant.name.ifBlank { "它" }
++                    content = text
++                    autoCancel = true
++                    useBigTextStyle = true
++                    category = androidx.core.app.NotificationCompat.CATEGORY_MESSAGE
++                }
++            }
++        }.onFailure { Log.w(TAG, "notifyCompanion failed", it) }
 +    }
 +
 +    /** 存一个时间戳，设置页要读。 */
@@ -5614,7 +5688,7 @@ index cba723d..fd1eba5 100644
              conversationRepository = get(),
              localTools = get(),
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..4d684be 100644
+index 22abacc..5d411f2 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -49,6 +49,7 @@ import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
@@ -5633,17 +5707,16 @@ index 22abacc..4d684be 100644
  import me.rerere.rikkahub.data.model.toMessageNode
  import me.rerere.rikkahub.data.repository.ConversationRepository
  import me.rerere.rikkahub.data.repository.FolderRepository
-@@ -135,6 +137,9 @@ private val inputTransformers by lazy {
+@@ -135,6 +137,8 @@ private val inputTransformers by lazy {
          PlaceholderTransformer,
          DocumentAsPromptTransformer,
          OcrTransformer,
 +        // 记忆注入：锁定的每轮必带，其余按关键词挑
 +        MemoryTransformer,
-+        me.rerere.rikkahub.data.ai.transformers.CompanionTransformer,
      )
  }
  
-@@ -391,7 +396,7 @@ class ChatService(
+@@ -391,7 +395,7 @@ class ChatService(
                  val settings = settingsStore.settingsFlow.first()
                  val assistant = settings.getAssistantById(currentConversation.assistantId)
                      ?: settings.getCurrentAssistant()
@@ -5652,7 +5725,7 @@ index 22abacc..4d684be 100644
  
                  // 添加消息到列表
                  val newConversation = currentConversation.copy(
-@@ -439,7 +444,11 @@ class ChatService(
+@@ -439,7 +443,11 @@ class ChatService(
          return job
      }
  
@@ -5665,7 +5738,7 @@ index 22abacc..4d684be 100644
          return parts.map { part ->
              when (part) {
                  is UIMessagePart.Text -> {
-@@ -447,7 +456,8 @@ class ChatService(
+@@ -447,7 +455,8 @@ class ChatService(
                          text = part.text.replaceRegexes(
                              assistant = assistant,
                              scope = AssistantAffectScope.USER,
@@ -5675,7 +5748,7 @@ index 22abacc..4d684be 100644
                          )
                      )
                  }
-@@ -652,11 +662,19 @@ class ChatService(
+@@ -652,11 +661,19 @@ class ChatService(
                  settings = settings,
                  model = model,
                  processingStatus = session.processingStatus,
@@ -5699,7 +5772,7 @@ index 22abacc..4d684be 100644
                      }
                  },
                  assistant = assistant,
-@@ -933,8 +951,17 @@ class ChatService(
+@@ -933,8 +950,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -5718,7 +5791,7 @@ index 22abacc..4d684be 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +988,7 @@ class ChatService(
+@@ -961,7 +987,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -5727,7 +5800,7 @@ index 22abacc..4d684be 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1013,38 @@ class ChatService(
+@@ -986,15 +1012,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -5771,7 +5844,7 @@ index 22abacc..4d684be 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1246,7 @@ class ChatService(
+@@ -1196,7 +1245,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -5780,7 +5853,7 @@ index 22abacc..4d684be 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1257,11 @@ class ChatService(
+@@ -1207,7 +1256,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -17308,10 +17381,10 @@ index 0000000..d3fcbaa
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt
 new file mode 100644
-index 0000000..510eadb
+index 0000000..13e5351
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,227 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
@@ -17360,7 +17433,7 @@ index 0000000..510eadb
 +
 +/** 纪念日列表。 */
 +@Composable
-+fun AnniversaryPage(vm: SettingVM = koinViewModel()) {
++fun AnniversaryPage(onBack: () -> Unit = {}, vm: SettingVM = koinViewModel()) {
 +    val settings by vm.settings.collectAsStateWithLifecycle()
 +    val store: CompanionStore = koinInject()
 +    val all by store.anniversaries.collectAsStateWithLifecycle()
@@ -17372,7 +17445,7 @@ index 0000000..510eadb
 +        topBar = {
 +            TopAppBar(
 +                title = { Text("纪念日") },
-+                navigationIcon = { BackButton() },
++                navigationIcon = { TextButton(onClick = onBack) { Text("‹ 返回") } },
 +                actions = { TextButton(onClick = { editing = Anniversary() }) { Text("新增") } },
 +            )
 +        },
@@ -17396,7 +17469,10 @@ index 0000000..510eadb
 +    }
 +
 +    editing?.let { target ->
-+        AnniversaryEditDialog(target, onDismiss = { editing = null }) { saved ->
++        AnniversaryEditDialog(target, onDismiss = { editing = null }, onDelete = { id ->
++            store.updateAnniversaries { list -> list.filter { it.id != id } }
++            editing = null
++        }) { saved ->
 +            store.updateAnniversaries { list ->
 +                val item = if (saved.id.isBlank()) saved.copy(id = java.util.UUID.randomUUID().toString()) else saved
 +                if (list.any { it.id == item.id }) list.map { if (it.id == item.id) item else it } else list + item
@@ -17455,8 +17531,10 @@ index 0000000..510eadb
 +private fun AnniversaryEditDialog(
 +    initial: Anniversary,
 +    onDismiss: () -> Unit,
++    onDelete: (String) -> Unit = {},
 +    onSave: (Anniversary) -> Unit,
 +) {
++    var confirmDelete by remember { mutableStateOf(false) }
 +    var title by remember { mutableStateOf(initial.title) }
 +    var type by remember { mutableStateOf(initial.type) }
 +    var epochDay by remember { mutableStateOf(initial.epochDay) }
@@ -17512,12 +17590,31 @@ index 0000000..510eadb
 +                onSave(initial.copy(title = title.trim(), type = type, epochDay = epochDay, yearly = yearly, note = note.trim()))
 +            }) { Text("保存") }
 +        },
-+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
++        dismissButton = {
++            Row {
++                if (initial.id.isNotBlank()) {
++                    TextButton(onClick = { confirmDelete = true }) { Text("删除", color = MaterialTheme.colorScheme.error) }
++                }
++                TextButton(onClick = onDismiss) { Text("取消") }
++            }
++        },
 +    )
++
++    if (confirmDelete) {
++        AlertDialog(
++            onDismissRequest = { confirmDelete = false },
++            title = { Text("删除这个纪念日？") },
++            text = { Text("删了就没了。") },
++            confirmButton = {
++                TextButton(onClick = { confirmDelete = false; onDelete(initial.id) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
++            },
++            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("算了") } },
++        )
++    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
 new file mode 100644
-index 0000000..8321755
+index 0000000..ff5d185
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
 @@ -0,0 +1,190 @@
@@ -17586,9 +17683,9 @@ index 0000000..8321755
 +    var page by remember { mutableStateOf("") }
 +
 +    when (page) {
-+        "anniversary" -> { AnniversaryPage(); return }
-+        "diary" -> { DiaryBooksPage(); return }
-+        "moments" -> { MomentsPage(); return }
++        "anniversary" -> { AnniversaryPage(onBack = { page = "" }); return }
++        "diary" -> { DiaryBooksPage(onBack = { page = "" }); return }
++        "moments" -> { MomentsPage(onBack = { page = "" }); return }
 +    }
 +
 +    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -17713,10 +17810,10 @@ index 0000000..8321755
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
 new file mode 100644
-index 0000000..1ee6699
+index 0000000..7514e03
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,247 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
@@ -17743,6 +17840,7 @@ index 0000000..1ee6699
 +import me.rerere.rikkahub.data.repository.CompanionStore
 +import org.koin.androidx.compose.koinViewModel
 +import org.koin.compose.koinInject
++import kotlinx.coroutines.launch
 +import java.text.SimpleDateFormat
 +import java.util.Date
 +import java.util.Locale
@@ -17752,9 +17850,11 @@ index 0000000..1ee6699
 +
 +/** 日记首页：两个本子。 */
 +@Composable
-+fun DiaryBooksPage(vm: SettingVM = koinViewModel()) {
++fun DiaryBooksPage(onBack: () -> Unit = {}, vm: SettingVM = koinViewModel()) {
 +    val settings by vm.settings.collectAsStateWithLifecycle()
 +    val store: CompanionStore = koinInject()
++    val runner: me.rerere.rikkahub.data.service.ProactiveMessageRunner = koinInject()
++    val scope = rememberCoroutineScope()
 +    val all by store.diaries.collectAsStateWithLifecycle()
 +    val assistant = settings.getCurrentAssistant()
 +    val assistantName = assistant.name.ifBlank { "它" }
@@ -17775,6 +17875,9 @@ index 0000000..1ee6699
 +            onBack = { opened = null },
 +            onOpen = { editingEntry = it },
 +            onNew = { editingEntry = DiaryEntry(author = opened!!, assistantId = assistant.id.toString()) },
++            onDelete = { id ->
++                store.updateDiaries { list -> list.filter { it.id != id } }
++            },
 +        )
 +        editingEntry?.let { target ->
 +            DiaryEditDialog(target, onDismiss = { editingEntry = null }) { saved ->
@@ -17784,9 +17887,11 @@ index 0000000..1ee6699
 +                    val item = if (isNew) item0.copy(id = java.util.UUID.randomUUID().toString()) else item0
 +                    if (list.any { it.id == item.id }) list.map { if (it.id == item.id) item else it } else list + item
 +                }
-+                // 她写的：告诉 AI 去看看
++                // 她写的：自动发条消息给 AI，让它去看
 +                if (isNew && item0.isUser) {
-+                    store.updateProfile("diary_notice_" + assistant.id.toString(), "user|" + item0.title.ifBlank { "无题" })
++                    scope.launch {
++                        runner.notifyCompanion("diary", item0.title.ifBlank { "无题" }, item0.content)
++                    }
 +                }
 +                editingEntry = null
 +            }
@@ -17795,7 +17900,7 @@ index 0000000..1ee6699
 +    }
 +
 +    Scaffold(topBar = {
-+        TopAppBar(title = { Text("日记") }, navigationIcon = { BackButton() })
++        TopAppBar(title = { Text("日记") }, navigationIcon = { TextButton(onClick = onBack) { Text("‹ 返回") } })
 +    }) { pad ->
 +        Column(
 +            modifier = Modifier.fillMaxSize().padding(pad).padding(16.dp),
@@ -17843,11 +17948,34 @@ index 0000000..1ee6699
 +    onBack: () -> Unit,
 +    onOpen: (DiaryEntry) -> Unit,
 +    onNew: () -> Unit,
++    onDelete: (String) -> Unit,
 +) {
 +    var opened by remember { mutableStateOf<DiaryEntry?>(null) }
++    var confirmDelete by remember { mutableStateOf<DiaryEntry?>(null) }
 +
 +    if (opened != null) {
-+        DiaryEntryPage(opened!!, assistantName, onBack = { opened = null })
++        DiaryEntryPage(
++            entry = opened!!,
++            assistantName = assistantName,
++            onBack = { opened = null },
++            onEdit = { onOpen(opened!!) },
++            onDelete = { confirmDelete = opened!! },
++        )
++        confirmDelete?.let { target ->
++            AlertDialog(
++                onDismissRequest = { confirmDelete = null },
++                title = { Text("删除这篇日记？") },
++                text = { Text("《${target.title.ifBlank { "无题" }}》") },
++                confirmButton = {
++                    TextButton(onClick = {
++                        onDelete(target.id)
++                        confirmDelete = null
++                        opened = null
++                    }) { Text("删除", color = MaterialTheme.colorScheme.error) }
++                },
++                dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("算了") } },
++            )
++        }
 +        return
 +    }
 +
@@ -17875,11 +18003,21 @@ index 0000000..1ee6699
 +
 +/** 正文页。 */
 +@Composable
-+private fun DiaryEntryPage(entry: DiaryEntry, assistantName: String, onBack: () -> Unit) {
++private fun DiaryEntryPage(
++    entry: DiaryEntry,
++    assistantName: String,
++    onBack: () -> Unit,
++    onEdit: () -> Unit,
++    onDelete: () -> Unit,
++) {
 +    Scaffold(topBar = {
 +        TopAppBar(
 +            title = { Text(if (entry.isUser) "我的日记" else "$assistantName 的日记") },
 +            navigationIcon = { TextButton(onClick = onBack) { Text("‹ 返回") } },
++            actions = {
++                TextButton(onClick = onEdit) { Text("改") }
++                TextButton(onClick = onDelete) { Text("删", color = MaterialTheme.colorScheme.error) }
++            },
 +        )
 +    }) { pad ->
 +        LazyColumn(
@@ -17925,10 +18063,10 @@ index 0000000..1ee6699
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
 new file mode 100644
-index 0000000..b559fa7
+index 0000000..a25ab0f
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
-@@ -0,0 +1,311 @@
+@@ -0,0 +1,345 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import android.net.Uri
@@ -17956,9 +18094,10 @@ index 0000000..b559fa7
 +import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 +import me.rerere.rikkahub.data.model.Moment
 +import me.rerere.rikkahub.data.repository.CompanionStore
-+import me.rerere.rikkahub.ui.components.nav.BackButton
++import me.rerere.rikkahub.ui.components.ui.UIAvatar
 +import org.koin.androidx.compose.koinViewModel
 +import org.koin.compose.koinInject
++import kotlinx.coroutines.launch
 +import java.text.SimpleDateFormat
 +import java.util.Date
 +import java.util.Locale
@@ -17967,9 +18106,11 @@ index 0000000..b559fa7
 +    SimpleDateFormat("M月d日 HH:mm", Locale.getDefault()).format(Date(ms))
 +
 +@Composable
-+fun MomentsPage(vm: SettingVM = koinViewModel()) {
++fun MomentsPage(onBack: () -> Unit = {}, vm: SettingVM = koinViewModel()) {
 +    val settings by vm.settings.collectAsStateWithLifecycle()
 +    val store: CompanionStore = koinInject()
++    val runner: me.rerere.rikkahub.data.service.ProactiveMessageRunner = koinInject()
++    val scope = rememberCoroutineScope()
 +    val all by store.moments.collectAsStateWithLifecycle()
 +    val allComments by store.comments.collectAsStateWithLifecycle()
 +    val profile by store.profile.collectAsStateWithLifecycle()
@@ -17979,20 +18120,20 @@ index 0000000..b559fa7
 +
 +    val cover = profile["cover_$selfId"].orEmpty()
 +    val signature = profile["signature_$selfId"].orEmpty()
-+    val avatar = profile["avatar_$selfId"].orEmpty()
++    val myName = settings.displaySetting.userNickname.ifBlank { "我" }
++    val myAvatar = settings.displaySetting.userAvatar
 +
 +    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == selfId }
 +        .sortedByDescending { it.createdAt }
 +
 +    var composing by remember { mutableStateOf(false) }
 +    var commentTarget by remember { mutableStateOf<Moment?>(null) }
++    var editTarget by remember { mutableStateOf<Moment?>(null) }
++    var deleteTarget by remember { mutableStateOf<Moment?>(null) }
 +    var editingProfile by remember { mutableStateOf(false) }
 +
 +    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
 +        uri?.let { store.updateProfile("cover_$selfId", it.toString()) }
-+    }
-+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-+        uri?.let { store.updateProfile("avatar_$selfId", it.toString()) }
 +    }
 +
 +    if (editingProfile) {
@@ -18004,10 +18145,7 @@ index 0000000..b559fa7
 +                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
 +                    Text("个性签名", style = MaterialTheme.typography.labelMedium)
 +                    OutlinedTextField(sig, { sig = it }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-+                        OutlinedButton(onClick = { coverPicker.launch("image/*") }) { Text("换背景图") }
-+                        OutlinedButton(onClick = { avatarPicker.launch("image/*") }) { Text("换头像") }
-+                    }
++                    OutlinedButton(onClick = { coverPicker.launch("image/*") }) { Text("换背景图") }
 +                }
 +            },
 +            confirmButton = {
@@ -18032,7 +18170,40 @@ index 0000000..b559fa7
 +                )
 +            }
 +            composing = false
++            // 自动发条消息给 AI，让它去看
++            scope.launch { runner.notifyCompanion("moment", "", text) }
 +        }
++    }
++
++    editTarget?.let { target ->
++        MomentComposeDialog(
++            initialText = target.text,
++            initialImages = target.imageList,
++            onDismiss = { editTarget = null },
++        ) { text, images ->
++            store.updateMoments { list ->
++                list.map {
++                    if (it.id == target.id) it.copy(text = text, images = images.joinToString(",")) else it
++                }
++            }
++            editTarget = null
++        }
++    }
++
++    deleteTarget?.let { target ->
++        AlertDialog(
++            onDismissRequest = { deleteTarget = null },
++            title = { Text("删除这条朋友圈？") },
++            text = { Text(target.text.take(30).ifBlank { "（没有文字）" }) },
++            confirmButton = {
++                TextButton(onClick = {
++                    store.updateMoments { list -> list.filter { it.id != target.id } }
++                    store.updateComments { list -> list.filter { it.momentId != target.id } }
++                    deleteTarget = null
++                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
++            },
++            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("算了") } },
++        )
 +    }
 +
 +    commentTarget?.let { target ->
@@ -18053,7 +18224,7 @@ index 0000000..b559fa7
 +        topBar = {
 +            TopAppBar(
 +                title = { Text("朋友圈") },
-+                navigationIcon = { BackButton() },
++                navigationIcon = { TextButton(onClick = onBack) { Text("‹ 返回") } },
 +                actions = { TextButton(onClick = { editingProfile = true }) { Text("资料") } },
 +            )
 +        },
@@ -18078,37 +18249,29 @@ index 0000000..b559fa7
 +                                .clickable { coverPicker.launch("image/*") },
 +                        )
 +                    }
-+                    // 头像压在封面右下
-+                    Box(
++                    // 头像压在封面右下（跟设置里的头像走）
++                    UIAvatar(
++                        name = myName,
++                        value = myAvatar,
 +                        modifier = Modifier
 +                            .align(Alignment.BottomEnd)
 +                            .padding(end = 16.dp, bottom = 12.dp)
-+                            .size(64.dp)
-+                            .clip(RoundedCornerShape(32.dp))
-+                            .background(Color.White)
-+                            .clickable { avatarPicker.launch("image/*") },
-+                        contentAlignment = Alignment.Center,
-+                    ) {
-+                        if (avatar.isNotBlank()) {
-+                            AsyncImage(
-+                                model = avatar,
-+                                contentDescription = null,
-+                                contentScale = ContentScale.Crop,
-+                                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(32.dp)),
-+                            )
-+                        } else {
-+                            Text("👤", fontSize = 26.sp)
-+                        }
-+                    }
++                            .size(64.dp),
++                    )
 +                }
 +            }
 +            item {
-+                Column(modifier = Modifier.padding(16.dp)) {
-+                    Text("纪彦汝", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-+                    if (signature.isNotBlank()) {
-+                        Spacer(Modifier.height(4.dp))
-+                        Text(signature, style = MaterialTheme.typography.bodySmall,
-+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
++                Row(
++                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
++                    horizontalArrangement = Arrangement.End,
++                ) {
++                    Column(horizontalAlignment = Alignment.End) {
++                        Text(myName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
++                        if (signature.isNotBlank()) {
++                            Spacer(Modifier.height(4.dp))
++                            Text(signature, style = MaterialTheme.typography.bodySmall,
++                                color = MaterialTheme.colorScheme.onSurfaceVariant)
++                        }
 +                    }
 +                }
 +            }
@@ -18118,17 +18281,21 @@ index 0000000..b559fa7
 +                val comments = allComments.filter { it.momentId == m.id }.sortedBy { it.createdAt }
 +                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
 +                    Row(verticalAlignment = Alignment.CenterVertically) {
-+                        Box(
-+                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(18.dp))
-+                                .background(if (m.isUser) Color(0xFFA5CCEE) else Color(0xFFFFB2CD)),
++                        UIAvatar(
++                            name = if (m.isUser) myName else assistantName,
++                            value = if (m.isUser) myAvatar else assistant.avatar,
++                            modifier = Modifier.size(36.dp),
 +                        )
 +                        Spacer(Modifier.width(10.dp))
-+                        Column {
-+                            Text(if (m.isUser) "纪彦汝" else assistantName,
++                        Column(modifier = Modifier.weight(1f)) {
++                            Text(if (m.isUser) myName else assistantName,
 +                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
 +                            Text(timeText(m.createdAt), style = MaterialTheme.typography.labelSmall,
 +                                color = MaterialTheme.colorScheme.onSurfaceVariant)
 +                        }
++                        // 改 / 删
++                        TextButton(onClick = { editTarget = m }) { Text("改", style = MaterialTheme.typography.labelSmall) }
++                        TextButton(onClick = { deleteTarget = m }) { Text("删", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
 +                    }
 +                    Spacer(Modifier.height(6.dp))
 +                    if (m.text.isNotBlank()) Text(m.text, style = MaterialTheme.typography.bodyMedium)
@@ -18175,7 +18342,7 @@ index 0000000..b559fa7
 +                            verticalArrangement = Arrangement.spacedBy(4.dp),
 +                        ) {
 +                            comments.forEach { c ->
-+                                Text("${if (c.isUser) "纪彦汝" else assistantName}：${c.text}",
++                                Text("${if (c.isUser) myName else assistantName}：${c.text}",
 +                                    style = MaterialTheme.typography.labelSmall)
 +                            }
 +                        }
@@ -18188,9 +18355,14 @@ index 0000000..b559fa7
 +}
 +
 +@Composable
-+private fun MomentComposeDialog(onDismiss: () -> Unit, onSave: (String, List<String>) -> Unit) {
-+    var text by remember { mutableStateOf("") }
-+    var images by remember { mutableStateOf(listOf<String>()) }
++private fun MomentComposeDialog(
++    initialText: String = "",
++    initialImages: List<String> = emptyList(),
++    onDismiss: () -> Unit,
++    onSave: (String, List<String>) -> Unit,
++) {
++    var text by remember { mutableStateOf(initialText) }
++    var images by remember { mutableStateOf(initialImages) }
 +    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
 +        images = images + uris.map { it.toString() }
 +    }
