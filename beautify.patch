@@ -16747,10 +16747,10 @@ index 0000000..d3fcbaa
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
 new file mode 100644
-index 0000000..eb0c0ca
+index 0000000..836edc3
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,178 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
@@ -16815,7 +16815,7 @@ index 0000000..eb0c0ca
 +    Scaffold(
 +        topBar = {
 +            LargeFlexibleTopAppBar(
-+                title = { Text("情侣空间") },
++                title = { Text("LOVE") },
 +                navigationIcon = { BackButton() },
 +                scrollBehavior = scrollBehavior,
 +                colors = CustomColors.topBarColors,
@@ -16843,14 +16843,6 @@ index 0000000..eb0c0ca
 +                SpaceEntryRow("🌟", "朋友圈", "还没开始", Color(0xFFF0E6FA), Color(0xFFE0C8F0))
 +            }
 +
-+            item {
-+                Text(
-+                    "纪念日",
-+                    style = MaterialTheme.typography.titleMedium,
-+                    fontWeight = FontWeight.Bold,
-+                    modifier = Modifier.padding(horizontal = 24.dp),
-+                )
-+            }
 +        }
 +    }
 +}
@@ -18276,7 +18268,7 @@ index 0000000..d40a1d2
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-index bad86ed..3f3c7bf 100644
+index bad86ed..4684d24 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 @@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
@@ -18304,8 +18296,8 @@ index bad86ed..3f3c7bf 100644
 +                    item(
 +                        onClick = { navController.navigate(Screen.SettingCompanionSpace) },
 +                        leadingContent = { Icon(me.rerere.rikkahub.ui.components.ui.icons.HeartIcon, null) },
-+                        headlineContent = { Text("情侣空间") },
-+                        supportingContent = { Text("纪念日、日记、朋友圈——一个助手一个空间") },
++                        headlineContent = { Text("LOVE") },
++                        supportingContent = { Text("纪念日、日记、朋友圈——一个助手一个 LOVE") },
 +                    )
 +                    item(
 +                        onClick = { navController.navigate(Screen.Prompts) },
@@ -23689,10 +23681,10 @@ index 0000000..3629a33
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt b/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt
 new file mode 100644
-index 0000000..37cee5e
+index 0000000..bcf89a9
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,125 @@
 +package me.rerere.rikkahub.utils
 +
 +import android.content.pm.PackageManager
@@ -23793,15 +23785,18 @@ index 0000000..37cee5e
 +            readerThread.start()
 +            errThread.start()
 +
-+            val finished = process.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
-+            if (!finished) {
-+                process.destroy()
-+                return@runCatching out.toString() + "\n（超时 ${timeoutMs}ms，已终止）"
-+            }
++            // Shizuku 的 Process 是跨进程代理，它那个带超时的 waitFor 不可靠
++            // （返回「已结束」但内部状态没同步，接着 exitValue() 就抛 process hasn't exited）。
++            // 干脆用不带超时的 waitFor：这些命令都是秒级的，卡死的情况极少。
++            runCatching { process.waitFor() }
++                .onFailure {
++                    runCatching { process.destroy() }
++                    return@runCatching out.toString() + "\n（执行失败：${it.message}）"
++                }
 +            readerThread.join(1000)
 +            errThread.join(1000)
 +
-+            val code = process.exitValue()
++            val code = runCatching { process.exitValue() }.getOrDefault(0)
 +            buildString {
 +                append(out.toString().trimEnd())
 +                if (code != 0) {
