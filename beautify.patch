@@ -88,7 +88,7 @@ index 449f263..ab9471d 100644
  
  </manifest>
 diff --git a/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt b/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
-index 173c9d8..d466dd5 100644
+index 173c9d8..dd7b69c 100644
 --- a/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
 @@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
@@ -99,8 +99,16 @@ index 173c9d8..d466dd5 100644
  import me.rerere.rikkahub.data.files.FileFolders
  import java.io.File
  import kotlinx.coroutines.SupervisorJob
-@@ -52,6 +53,10 @@ const val CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID = "chat_live_update"
- const val WEB_SERVER_NOTIFICATION_CHANNEL_ID = "web_server"
+@@ -47,11 +48,15 @@ import org.koin.core.context.startKoin
+ 
+ private const val TAG = "RikkaHubApp"
+ 
+-const val CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID = "chat_completed"
+-const val CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID = "chat_live_update"
+-const val WEB_SERVER_NOTIFICATION_CHANNEL_ID = "web_server"
++const val CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID = "chat_completed_m2"
++const val CHAT_LIVE_UPDATE_NOTIFICATION_CHANNEL_ID = "chat_live_update_m2"
++const val WEB_SERVER_NOTIFICATION_CHANNEL_ID = "web_server_m2"
  
  class RikkaHubApp : Application() {
 +
@@ -121,6 +129,17 @@ index 173c9d8..d466dd5 100644
          // set cursor window size to 32MB
          DatabaseUtil.setCursorWindowSize(32 * 1024 * 1024)
  
+@@ -207,6 +216,10 @@ class RikkaHubApp : Application() {
+ 
+     private fun createNotificationChannel() {
+         val notificationManager = NotificationManagerCompat.from(this)
++        // 旧渠道删掉：vivo 会把它缓存的旧图标挂在渠道上，换个 id 让系统重新建一遍
++        listOf("chat_completed", "chat_live_update", "web_server").forEach { old ->
++            runCatching { notificationManager.deleteNotificationChannel(old) }
++        }
+         val chatCompletedChannel = NotificationChannelCompat
+             .Builder(
+                 CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID,
 diff --git a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
 index bef7871..7d522b5 100644
 --- a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
