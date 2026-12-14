@@ -6057,7 +6057,7 @@ index 0000000..dc8f74d
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
-index 45c3d83..0147903 100644
+index 45c3d83..311cb29 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ai/ChatInput.kt
 @@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
@@ -6210,7 +6210,22 @@ index 45c3d83..0147903 100644
      )
      val modelListState = rememberModelListState(
          modelId = assistant.chatModelId ?: settings.chatModelId,
-@@ -217,6 +276,18 @@ fun ChatInput(
+@@ -175,8 +234,12 @@ fun ChatInput(
+     )
+ 
+     fun sendMessage() {
+-        focusManager.clearFocus(force = true)
+-        keyboardController?.hide()
++        // 开了「消息延迟发送」就保持键盘不收——方便连着发好几条
++        val keepKeyboard = settings.displaySetting.messageSendDelaySeconds > 0
++        if (!keepKeyboard) {
++            focusManager.clearFocus(force = true)
++            keyboardController?.hide()
++        }
+         if (loading && state.isEmpty()) onCancelClick() else onSendClick()
+     }
+ 
+@@ -217,6 +280,18 @@ fun ChatInput(
          }
      }
  
@@ -6229,7 +6244,7 @@ index 45c3d83..0147903 100644
      Surface(
          color = Color.Transparent,
      ) {
-@@ -224,9 +295,9 @@ fun ChatInput(
+@@ -224,9 +299,9 @@ fun ChatInput(
              modifier = modifier
                  .imePadding()
                  .navigationBarsPadding()
@@ -6242,7 +6257,7 @@ index 45c3d83..0147903 100644
          ) {
              MessageQueuePanel(
                  state = messageQueue,
-@@ -235,172 +306,252 @@ fun ChatInput(
+@@ -235,172 +310,252 @@ fun ChatInput(
                  onFinishEdit = onFinishEditQueuedMessage,
                  onResume = onResumeMessageQueue,
              )
@@ -6630,7 +6645,7 @@ index 45c3d83..0147903 100644
                  }
              }
  
-@@ -411,6 +562,78 @@ fun ChatInput(
+@@ -411,6 +566,78 @@ fun ChatInput(
          state = modelListState,
          onSelect = onUpdateChatModel,
      )
@@ -6709,7 +6724,7 @@ index 45c3d83..0147903 100644
  }
  
  @Composable
-@@ -484,6 +707,15 @@ private fun TextInputRow(
+@@ -484,6 +711,15 @@ private fun TextInputRow(
      state: ChatInputState,
      completionProviders: List<ChatCompletionProvider>,
      onSendMessage: () -> Unit,
@@ -6725,7 +6740,7 @@ index 45c3d83..0147903 100644
  ) {
      val settings = LocalSettings.current
      val filesManager: FilesManager = koinInject()
-@@ -493,7 +725,7 @@ private fun TextInputRow(
+@@ -493,7 +729,7 @@ private fun TextInputRow(
      }
  
      Column(
@@ -6734,7 +6749,7 @@ index 45c3d83..0147903 100644
          verticalArrangement = Arrangement.spacedBy(4.dp)
      ) {
          if (state.isEditing()) {
-@@ -520,6 +752,10 @@ private fun TextInputRow(
+@@ -520,6 +756,10 @@ private fun TextInputRow(
  
          var isFocused by remember { mutableStateOf(false) }
          var isFullScreen by remember { mutableStateOf(false) }
@@ -6745,7 +6760,7 @@ index 45c3d83..0147903 100644
          var completionList by remember { mutableStateOf<ChatCompletionList?>(null) }
          val receiveContentListener = remember(
              settings.displaySetting.pasteLongTextAsFile, settings.displaySetting.pasteLongTextThreshold
-@@ -607,20 +843,60 @@ private fun TextInputRow(
+@@ -607,20 +847,60 @@ private fun TextInputRow(
              )
          }
  
@@ -6809,7 +6824,7 @@ index 45c3d83..0147903 100644
              keyboardOptions = KeyboardOptions(
                  capitalization = KeyboardCapitalization.Sentences,
                  imeAction = if (settings.displaySetting.sendOnEnter) ImeAction.Send else ImeAction.Default
-@@ -636,21 +912,9 @@ private fun TextInputRow(
+@@ -636,21 +916,9 @@ private fun TextInputRow(
                  focusedContainerColor = Color.Transparent,
                  unfocusedContainerColor = Color.Transparent,
              ),
@@ -6834,7 +6849,7 @@ index 45c3d83..0147903 100644
              leadingIcon = if (quickMessages.isNotEmpty()) {
                  {
                      QuickMessageButton(quickMessages = quickMessages, state = state)
-@@ -658,7 +922,15 @@ private fun TextInputRow(
+@@ -658,7 +926,15 @@ private fun TextInputRow(
              } else null,
          )
          if (isFullScreen) {
@@ -6851,7 +6866,7 @@ index 45c3d83..0147903 100644
                  isFullScreen = false
              }
          }
-@@ -796,8 +1068,48 @@ private fun QuickMessageButton(
+@@ -796,8 +1072,48 @@ private fun QuickMessageButton(
  
  @Composable
  private fun FullScreenEditor(
@@ -6901,7 +6916,7 @@ index 45c3d83..0147903 100644
      BasicAlertDialog(
          onDismissRequest = {
              onDone()
-@@ -819,40 +1131,70 @@ private fun FullScreenEditor(
+@@ -819,40 +1135,70 @@ private fun FullScreenEditor(
                      .fillMaxHeight(0.9f),
                  shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
              ) {
@@ -17884,10 +17899,10 @@ index 0000000..13e5351
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
 new file mode 100644
-index 0000000..ff5d185
+index 0000000..40e92b5
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,195 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
@@ -17951,6 +17966,11 @@ index 0000000..ff5d185
 +    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == selfId }
 +
 +    var page by remember { mutableStateOf("") }
++
++    // 系统返回键 / 手势：子页面先回到 LOVE，不要直接退回设置
++    androidx.activity.compose.BackHandler(enabled = page != "") {
++        page = ""
++    }
 +
 +    when (page) {
 +        "anniversary" -> { AnniversaryPage(onBack = { page = "" }); return }
@@ -18080,10 +18100,10 @@ index 0000000..ff5d185
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
 new file mode 100644
-index 0000000..7514e03
+index 0000000..72cd168
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,249 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
@@ -18137,6 +18157,7 @@ index 0000000..7514e03
 +    var editingEntry by remember { mutableStateOf<DiaryEntry?>(null) }
 +
 +    if (opened != null) {
++        androidx.activity.compose.BackHandler { opened = null }
 +        DiaryListPage(
 +            owner = opened!!,
 +            entries = mine.filter { if (opened == "user") it.isUser else !it.isUser }
@@ -18224,6 +18245,7 @@ index 0000000..7514e03
 +    var confirmDelete by remember { mutableStateOf<DiaryEntry?>(null) }
 +
 +    if (opened != null) {
++        androidx.activity.compose.BackHandler { opened = null }
 +        DiaryEntryPage(
 +            entry = opened!!,
 +            assistantName = assistantName,
@@ -20021,10 +20043,18 @@ index 0000000..d40a1d2
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-index bad86ed..52c8a30 100644
+index bad86ed..c516b3b 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
+@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.Button
+@@ -43,6 +44,7 @@ import androidx.compose.ui.res.stringResource
  import androidx.compose.ui.unit.dp
  import androidx.lifecycle.compose.collectAsStateWithLifecycle
  import me.rerere.hugeicons.HugeIcons
@@ -20032,7 +20062,7 @@ index bad86ed..52c8a30 100644
  import me.rerere.hugeicons.stroke.AiMagic
  import me.rerere.hugeicons.stroke.Alert01
  import me.rerere.hugeicons.stroke.Book01
-@@ -58,6 +59,7 @@ import me.rerere.hugeicons.stroke.LookTop
+@@ -58,6 +60,7 @@ import me.rerere.hugeicons.stroke.LookTop
  import me.rerere.hugeicons.stroke.McpServer
  import me.rerere.hugeicons.stroke.Megaphone01
  import me.rerere.hugeicons.stroke.Package
@@ -20040,7 +20070,7 @@ index bad86ed..52c8a30 100644
  import me.rerere.hugeicons.stroke.ServerStack01
  import me.rerere.hugeicons.stroke.Settings03
  import me.rerere.hugeicons.stroke.Share04
-@@ -195,6 +197,20 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
+@@ -195,6 +198,20 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                          supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
                          headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
                      )
@@ -20048,7 +20078,7 @@ index bad86ed..52c8a30 100644
 +                    // 大部分人只用这一项，天天要进，没必要先点「扩展管理」再点一层
 +                    item(
 +                        onClick = { navController.navigate(Screen.SettingCompanionSpace) },
-+                        leadingContent = { Icon(me.rerere.rikkahub.ui.components.ui.icons.HeartIcon, null) },
++                        leadingContent = { Icon(me.rerere.rikkahub.ui.components.ui.icons.HeartIcon, null, modifier = Modifier.size(24.dp)) },
 +                        headlineContent = { Text("LOVE") },
 +                        supportingContent = { Text("纪念日 · 日记 · 朋友圈") },
 +                    )
@@ -21485,10 +21515,10 @@ index 0000000..0c415de
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
-index 46829be..bf9977f 100644
+index 46829be..e52568f 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
-@@ -104,6 +104,45 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
+@@ -104,6 +104,71 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                              )
                          },
                      )
@@ -21499,15 +21529,41 @@ index 46829be..bf9977f 100644
 +                        },
 +                        trailingContent = {
 +                            val ctx = androidx.compose.ui.platform.LocalContext.current
++                            val pm = remember(ctx) {
++                                ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
++                            }
++                            var ignoring by remember { mutableStateOf(pm.isIgnoringBatteryOptimizations(ctx.packageName)) }
 +                            androidx.compose.material3.TextButton(onClick = {
-+                                runCatching {
-+                                    val intent = android.content.Intent(
-+                                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-+                                        android.net.Uri.parse("package:" + ctx.packageName),
++                                // vivo 不认 REQUEST_IGNORE，直接掉系统电池优化列表
++                                val direct = runCatching {
++                                    ctx.startActivity(
++                                        android.content.Intent(
++                                            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
++                                            android.net.Uri.parse("package:" + ctx.packageName),
++                                        )
 +                                    )
-+                                    ctx.startActivity(intent)
++                                }.isSuccess
++                                if (!direct) {
++                                    val list = runCatching {
++                                        ctx.startActivity(
++                                            android.content.Intent(
++                                                android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
++                                            )
++                                        )
++                                    }.isSuccess
++                                    if (!list) {
++                                        runCatching {
++                                            ctx.startActivity(
++                                                android.content.Intent(
++                                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
++                                                    android.net.Uri.parse("package:" + ctx.packageName),
++                                                )
++                                            )
++                                        }
++                                    }
 +                                }
-+                            }) { Text("去设置") }
++                                ignoring = pm.isIgnoringBatteryOptimizations(ctx.packageName)
++                            }) { Text(if (ignoring) "已放行" else "去设置") }
 +                        },
 +                    )
 +                    item(
