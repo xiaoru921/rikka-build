@@ -16379,10 +16379,10 @@ index 0000000..d3fcbaa
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt
 new file mode 100644
-index 0000000..e7fd7f8
+index 0000000..3bcb6c1
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,181 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.Canvas
@@ -16411,6 +16411,7 @@ index 0000000..e7fd7f8
 +import androidx.compose.ui.graphics.PathEffect
 +import androidx.compose.ui.graphics.graphicsLayer
 +import androidx.compose.ui.input.pointer.pointerInput
++import androidx.compose.ui.layout.onSizeChanged
 +import androidx.compose.ui.platform.LocalDensity
 +import androidx.compose.ui.text.font.FontWeight
 +import androidx.compose.ui.text.style.TextAlign
@@ -16439,6 +16440,7 @@ index 0000000..e7fd7f8
 +) {
 +    var scale by remember { mutableStateOf(1f) }
 +    var offset by remember { mutableStateOf<Offset?>(null) }
++    var canvasSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
 +    // 长按拖动的临时位置
 +    var dragId by remember { mutableStateOf<String?>(null) }
 +    var dragPos by remember { mutableStateOf(Offset.Zero) }
@@ -16479,10 +16481,12 @@ index 0000000..e7fd7f8
 +    val nodeBg = MaterialTheme.colorScheme.surfaceContainerHigh
 +    val nodeBorder = Color(0x33777777)
 +
-+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-+        val viewW = with(density) { maxWidth.toPx() }
-+        val viewH = with(density) { maxHeight.toPx() }
++    Box(modifier = modifier.fillMaxSize().onSizeChanged { canvasSize = it }) {
++        val viewW = canvasSize.width.toFloat()
++        val viewH = canvasSize.height.toFloat()
++        val ready = viewW > 0f && viewH > 0f
 +
++        if (!ready) return@Box
 +        // 第一次进来：把世界中心摆到屏幕正中
 +        val curOffset = offset ?: Offset(viewW / 2f - WORLD_CENTER * scale, viewH / 2f - WORLD_CENTER * scale)
 +
@@ -16540,7 +16544,7 @@ index 0000000..e7fd7f8
 +                    detectTransformGestures { centroid, pan, zoom, _ ->
 +                        val oldScale = scale
 +                        val newScale = (scale * zoom).coerceIn(0.2f, 5f)
-+                        val base = offset ?: Offset(size.width / 2f - WORLD_CENTER * oldScale, size.height / 2f - WORLD_CENTER * oldScale)
++                        val base = offset ?: Offset(viewW / 2f - WORLD_CENTER * oldScale, viewH / 2f - WORLD_CENTER * oldScale)
 +                        offset = (base - centroid) * (newScale / oldScale) + centroid + pan
 +                        scale = newScale
 +                    }
