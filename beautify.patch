@@ -28,7 +28,7 @@ index 25c4d85..9290efa 100644
      implementation(libs.jmdns)
  
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 449f263..e27aa71 100644
+index 449f263..ab9471d 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -3,6 +3,8 @@
@@ -40,7 +40,17 @@ index 449f263..e27aa71 100644
    <uses-permission android:name="android.permission.CAMERA" />
    <uses-permission android:name="android.permission.RECORD_AUDIO" />
    <uses-permission
-@@ -64,6 +66,21 @@
+@@ -13,6 +15,9 @@
+   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+   <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
++  <!-- 后台保活：申请忽略电池优化 -->
++  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
++  <uses-permission android:name="android.permission.WAKE_LOCK" />
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+   <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+@@ -64,6 +69,21 @@
        android:exported="false"
        android:label="@string/title_activity_safe_mode"
        android:theme="@style/Theme.Rikkahub" />
@@ -62,7 +72,7 @@ index 449f263..e27aa71 100644
      <activity
        android:name=".RouteActivity"
        android:configChanges="keyboardHidden|orientation|screenSize"
-@@ -160,6 +177,14 @@
+@@ -160,6 +180,14 @@
          android:value="androidx.startup"
          tools:node="remove" />
      </provider>
@@ -2811,7 +2821,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..237f60d 100644
+index 205e822..309f34d 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -3160,7 +3170,16 @@ index 205e822..237f60d 100644
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -642,10 +857,286 @@ data class DisplaySetting(
+@@ -635,6 +850,8 @@ data class DisplaySetting(
+     val pasteLongTextAsFile: Boolean = false,
+     val pasteLongTextThreshold: Int = 1000,
+     val sendOnEnter: Boolean = false,
++    // 消息延迟发送：>0 秒时，攒一段时间（输入框空着且停手）再一起发
++    val messageSendDelaySeconds: Int = 0,
+     val enableAutoScroll: Boolean = true,
+     val enableLatexRendering: Boolean = true,
+     val enableBlurEffect: Boolean = false,
+@@ -642,10 +859,286 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -5687,8 +5706,65 @@ index cba723d..fd1eba5 100644
              memoryRepository = get(),
              conversationRepository = get(),
              localTools = get(),
+diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatGenerationForegroundService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatGenerationForegroundService.kt
+index bc4a859..c2d6641 100644
+--- a/app/src/main/java/me/rerere/rikkahub/service/ChatGenerationForegroundService.kt
++++ b/app/src/main/java/me/rerere/rikkahub/service/ChatGenerationForegroundService.kt
+@@ -65,6 +65,28 @@ class ChatGenerationForegroundService : Service() {
+ 
+     private val activeGenerations = linkedMapOf<String, String>()
+     private var isForeground = false
++    private var wakeLock: android.os.PowerManager.WakeLock? = null
++
++    private fun acquireWakeLock() {
++        runCatching {
++            if (wakeLock?.isHeld == true) return
++            val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
++            wakeLock = pm.newWakeLock(
++                android.os.PowerManager.PARTIAL_WAKE_LOCK,
++                "meteor:chat_generation",
++            ).apply {
++                setReferenceCounted(false)
++                acquire(10 * 60 * 1000L) // 10 分钟上限，生成完就放
++            }
++        }.onFailure { Log.w(TAG, "wake lock failed", it) }
++    }
++
++    private fun releaseWakeLock() {
++        runCatching {
++            if (wakeLock?.isHeld == true) wakeLock?.release()
++            wakeLock = null
++        }
++    }
+     private val appScope: AppScope by inject()
+     private val chatService: ChatService by inject()
+ 
+@@ -80,6 +102,7 @@ class ChatGenerationForegroundService : Service() {
+     }
+ 
+     override fun onDestroy() {
++        releaseWakeLock()
+         activeGenerations.clear()
+         if (isForeground) {
+             stopForeground(STOP_FOREGROUND_REMOVE)
+@@ -132,6 +155,7 @@ class ChatGenerationForegroundService : Service() {
+                 startForeground(NOTIFICATION_ID, notification)
+             }
+             isForeground = true
++            acquireWakeLock()
+         } catch (e: Exception) {
+             Log.e(TAG, "Failed to enter foreground", e)
+             activeGenerations.clear()
+@@ -144,6 +168,7 @@ class ChatGenerationForegroundService : Service() {
+             stopForeground(STOP_FOREGROUND_REMOVE)
+             isForeground = false
+         }
++        releaseWakeLock()
+         stopSelf()
+     }
+ 
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..5d411f2 100644
+index 22abacc..1833f8b 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -49,6 +49,7 @@ import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
@@ -5716,7 +5792,80 @@ index 22abacc..5d411f2 100644
      )
  }
  
-@@ -391,7 +395,7 @@ class ChatService(
+@@ -344,6 +348,72 @@ class ChatService(
+         }
+     }
+ 
++    /**
++     * 延迟发送：先把用户消息写进对话（看得见），但不触发 AI 回复。
++     * 由 ChatVM 在「停手 N 秒、输入框空着」后调用 [triggerGeneration] 再回复。
++     */
++    suspend fun appendUserMessageOnly(conversationId: Uuid, content: List<UIMessagePart>): UIMessage? {
++        if (content.isEmptyInputMessage()) return null
++        val settings = settingsStore.settingsFlow.first()
++        val session = sessionManager.getOrCreate(conversationId)
++        val current = session.state.value
++        val assistant = settings.getAssistantById(current.assistantId) ?: settings.getCurrentAssistant()
++        val processed = preprocessUserInputParts(content, assistant, settings.globalRegexes)
++        val message = UIMessage(role = MessageRole.USER, parts = processed)
++        saveConversation(conversationId, current.copy(messageNodes = current.messageNodes + message.toMessageNode()))
++        return message
++    }
++
++    /** 对已经写进对话的用户消息触发一次 AI 回复（延迟发送用）。 */
++    fun triggerGeneration(conversationId: Uuid) {
++        val session = sessionManager.getOrCreate(conversationId)
++        synchronized(session) {
++            if (session.getJob() != null) return
++            // 最后一条不是用户消息就别瞎生成
++            val last = session.state.value.currentMessages.lastOrNull() ?: return
++            if (last.role != MessageRole.USER) return
++            val job = launchGenerationJob(conversationId, keepAliveInBackground = true) {
++                try {
++                    handleMessageComplete(conversationId)
++                    _generationDoneFlow.emit(conversationId)
++                } catch (e: Exception) {
++                    if (e is CancellationException) throw e
++                    session.messageQueue.pause()
++                    addError(e, conversationId, title = context.getString(R.string.error_title_send_message))
++                }
++            }
++            session.setJob(job)
++        }
++    }
++
++    /** 撤回一条还没被 AI 读到的用户消息：换成「她撤回了一条消息」。 */
++    suspend fun recallUserMessage(conversationId: Uuid, messageId: Uuid): Boolean {
++        val session = sessionManager.get(conversationId)
++        if (session?.getJob() != null) return false
++        val current = getConversationFlow(conversationId).value
++        val targetIndex = current.messageNodes.indexOfFirst { node ->
++            node.messages.any { it.id == messageId && it.role == MessageRole.USER }
++        }
++        if (targetIndex < 0) return false
++        // AI 已经回过的就不让撤了（得先撤掉后面那条 AI 回复才谈得上撤回）
++        val replied = current.messageNodes.drop(targetIndex + 1).any { node ->
++            node.messages.any { it.role == MessageRole.ASSISTANT }
++        }
++        if (replied) return false
++        var found = false
++        val updated = current.copy(messageNodes = current.messageNodes.map { node ->
++            if (node.messages.any { it.id == messageId && it.role == MessageRole.USER }) {
++                found = true
++                node.copy(messages = node.messages.map { m ->
++                    if (m.id == messageId) m.copy(parts = listOf(UIMessagePart.Text("（她撤回了一条消息）"))) else m
++                })
++            } else node
++        })
++        if (!found) return false
++        saveConversation(conversationId, updated)
++        return true
++    }
++
+     /** Enqueue immediately; the result belongs to this item even after edits or later turns. */
+     fun enqueueVoiceMessage(conversationId: Uuid, text: String): Deferred<String?> {
+         val session = sessionManager.getOrCreate(conversationId)
+@@ -391,7 +461,7 @@ class ChatService(
                  val settings = settingsStore.settingsFlow.first()
                  val assistant = settings.getAssistantById(currentConversation.assistantId)
                      ?: settings.getCurrentAssistant()
@@ -5725,7 +5874,7 @@ index 22abacc..5d411f2 100644
  
                  // 添加消息到列表
                  val newConversation = currentConversation.copy(
-@@ -439,7 +443,11 @@ class ChatService(
+@@ -439,7 +509,11 @@ class ChatService(
          return job
      }
  
@@ -5738,7 +5887,7 @@ index 22abacc..5d411f2 100644
          return parts.map { part ->
              when (part) {
                  is UIMessagePart.Text -> {
-@@ -447,7 +455,8 @@ class ChatService(
+@@ -447,7 +521,8 @@ class ChatService(
                          text = part.text.replaceRegexes(
                              assistant = assistant,
                              scope = AssistantAffectScope.USER,
@@ -5748,7 +5897,7 @@ index 22abacc..5d411f2 100644
                          )
                      )
                  }
-@@ -652,11 +661,19 @@ class ChatService(
+@@ -652,11 +727,19 @@ class ChatService(
                  settings = settings,
                  model = model,
                  processingStatus = session.processingStatus,
@@ -5772,7 +5921,7 @@ index 22abacc..5d411f2 100644
                      }
                  },
                  assistant = assistant,
-@@ -933,8 +950,17 @@ class ChatService(
+@@ -933,8 +1016,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -5791,7 +5940,7 @@ index 22abacc..5d411f2 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +987,7 @@ class ChatService(
+@@ -961,7 +1053,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -5800,7 +5949,7 @@ index 22abacc..5d411f2 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1012,38 @@ class ChatService(
+@@ -986,15 +1078,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -5844,7 +5993,7 @@ index 22abacc..5d411f2 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1245,7 @@ class ChatService(
+@@ -1196,7 +1311,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -5853,7 +6002,7 @@ index 22abacc..5d411f2 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1256,11 @@ class ChatService(
+@@ -1207,7 +1322,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -8442,7 +8591,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..d47f606 100644
+index a18dd69..eefd756 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,17 @@ import androidx.compose.animation.fadeIn
@@ -8573,7 +8722,15 @@ index a18dd69..d47f606 100644
      modifier: Modifier = Modifier,
      loading: Boolean = false,
      model: Model? = null,
-@@ -117,14 +160,48 @@ fun ChatMessage(
+@@ -107,6 +150,7 @@ fun ChatMessage(
+     lastMessage: Boolean = false,
+     onFork: () -> Unit,
+     onRegenerate: () -> Unit,
++    onRecall: (() -> Unit)? = null,
+     onEdit: () -> Unit,
+     onShare: () -> Unit,
+     onDelete: () -> Unit,
+@@ -117,14 +161,48 @@ fun ChatMessage(
      onClearTranslation: (UIMessage) -> Unit = {},
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
@@ -8626,7 +8783,7 @@ index a18dd69..d47f606 100644
      )
      var showActionsSheet by remember { mutableStateOf(false) }
      var showSelectCopySheet by remember { mutableStateOf(false) }
-@@ -133,49 +210,89 @@ fun ChatMessage(
+@@ -133,49 +211,89 @@ fun ChatMessage(
      val colorScheme = MaterialTheme.colorScheme
      Column(
          modifier = modifier.fillMaxWidth(),
@@ -8750,7 +8907,14 @@ index a18dd69..d47f606 100644
              }
          }
  
-@@ -202,7 +319,7 @@ fun ChatMessage(
+@@ -196,13 +314,14 @@ fun ChatMessage(
+                 ChatMessageActionButtons(
+                     message = message,
+                     onRegenerate = onRegenerate,
++                    onRecall = onRecall,
+                     node = node,
+                     onUpdate = onUpdate,
+                     onOpenActionSheet = {
                          showActionsSheet = true
                      },
                      onTranslate = onTranslate,
@@ -8759,7 +8923,7 @@ index a18dd69..d47f606 100644
                  )
              }
          }
-@@ -247,7 +364,22 @@ fun ChatMessage(
+@@ -247,7 +366,22 @@ fun ChatMessage(
              },
              onDismissRequest = {
                  showActionsSheet = false
@@ -8783,7 +8947,7 @@ index a18dd69..d47f606 100644
          )
      }
  
-@@ -261,6 +393,209 @@ fun ChatMessage(
+@@ -261,6 +395,209 @@ fun ChatMessage(
      }
  }
  
@@ -8993,7 +9157,7 @@ index a18dd69..d47f606 100644
  @OptIn(FlowPreview::class)
  @Composable
  private fun MessagePartsBlock(
-@@ -273,6 +608,10 @@ private fun MessagePartsBlock(
+@@ -273,6 +610,10 @@ private fun MessagePartsBlock(
      onToolApproval: ((toolCallId: String, approved: Boolean, reason: String) -> Unit)? = null,
      onToolAnswer: ((toolCallId: String, answer: String) -> Unit)? = null,
      onUserMessageClick: (() -> Unit)? = null,
@@ -9004,7 +9168,7 @@ index a18dd69..d47f606 100644
  ) {
      val context = LocalContext.current
      val contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-@@ -280,7 +619,35 @@ private fun MessagePartsBlock(
+@@ -280,7 +621,35 @@ private fun MessagePartsBlock(
      // 消息输出HapticFeedback
      val hapticFeedback = LocalHapticFeedback.current
      val settings = LocalSettings.current
@@ -9040,7 +9204,7 @@ index a18dd69..d47f606 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -319,14 +686,66 @@ private fun MessagePartsBlock(
+@@ -319,14 +688,66 @@ private fun MessagePartsBlock(
              is MessagePartBlock.ThinkingBlock -> {
                  if (block.steps.isNotEmpty()) {
                      val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
@@ -9109,7 +9273,7 @@ index a18dd69..d47f606 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
-@@ -356,6 +775,8 @@ private fun MessagePartsBlock(
+@@ -356,6 +777,8 @@ private fun MessagePartsBlock(
                                  }
                              }
                          }
@@ -9118,7 +9282,7 @@ index a18dd69..d47f606 100644
                      }
                  }
              }
-@@ -365,52 +786,158 @@ private fun MessagePartsBlock(
+@@ -365,52 +788,158 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -9312,7 +9476,7 @@ index a18dd69..d47f606 100644
                                  }
                              }
                          }
-@@ -420,10 +947,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +949,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -9334,7 +9498,7 @@ index a18dd69..d47f606 100644
                          }
                      }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
-index 20f0c33..3719509 100644
+index 20f0c33..a4b777e 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageActions.kt
 @@ -8,13 +8,18 @@ import androidx.compose.foundation.layout.Column
@@ -9356,12 +9520,13 @@ index 20f0c33..3719509 100644
  import androidx.compose.material3.MaterialTheme
  import androidx.compose.material3.ModalBottomSheet
  import androidx.compose.material3.ProvideTextStyle
-@@ -41,12 +46,15 @@ import me.rerere.ai.provider.Model
+@@ -41,12 +46,16 @@ import me.rerere.ai.provider.Model
  import me.rerere.ai.ui.UIMessage
  import me.rerere.ai.ui.UIMessagePart
  import me.rerere.hugeicons.HugeIcons
 +import me.rerere.hugeicons.stroke.Book04
 +import me.rerere.hugeicons.stroke.Cancel01
++import me.rerere.hugeicons.stroke.ArrowTurnBackward
  import me.rerere.hugeicons.stroke.Copy01
  import me.rerere.hugeicons.stroke.Delete01
  import me.rerere.hugeicons.stroke.Edit01
@@ -9372,7 +9537,7 @@ index 20f0c33..3719509 100644
  import me.rerere.hugeicons.stroke.Refresh03
  import me.rerere.hugeicons.stroke.Share04
  import me.rerere.hugeicons.stroke.StopCircle
-@@ -54,15 +62,18 @@ import me.rerere.hugeicons.stroke.TextSelection
+@@ -54,15 +63,18 @@ import me.rerere.hugeicons.stroke.TextSelection
  import me.rerere.hugeicons.stroke.Translate
  import me.rerere.hugeicons.stroke.VolumeHigh
  import me.rerere.hugeicons.stroke.WebDesign01
@@ -9391,7 +9556,14 @@ index 20f0c33..3719509 100644
  import me.rerere.rikkahub.utils.toMessageTimeString
  import java.util.Locale
  
-@@ -78,6 +89,7 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -72,12 +84,14 @@ fun ColumnScope.ChatMessageActionButtons(
+     node: MessageNode,
+     onUpdate: (MessageNode) -> Unit,
+     onRegenerate: () -> Unit,
++    onRecall: (() -> Unit)? = null,
+     onOpenActionSheet: () -> Unit,
+     onTranslate: ((UIMessage, Locale) -> Unit)? = null,
+     onClearTranslation: (UIMessage) -> Unit = {},
  ) {
      val context = LocalContext.current
      val settings = LocalSettings.current
@@ -9399,7 +9571,7 @@ index 20f0c33..3719509 100644
      var isPendingDelete by remember { mutableStateOf(false) }
      var showTranslateDialog by remember { mutableStateOf(false) }
      var showRegenerateConfirm by remember { mutableStateOf(false) }
-@@ -89,125 +101,112 @@ fun ColumnScope.ChatMessageActionButtons(
+@@ -89,125 +103,127 @@ fun ColumnScope.ChatMessageActionButtons(
          }
      }
  
@@ -9469,11 +9641,34 @@ index 20f0c33..3719509 100644
 -                .size(16.dp),
 -            tint = actionIconColor
 -        )
--
++            },
++            modifier = Modifier.size(32.dp),
++        ) {
++            Icon(
++                imageVector = HugeIcons.Refresh03,
++                contentDescription = stringResource(R.string.regenerate),
++                modifier = Modifier.size(16.dp),
++                tint = actionIconColor,
++            )
++        }
+ 
 -        if (message.role == MessageRole.ASSISTANT) {
 -            val tts = LocalTTSState.current
 -            val isSpeaking by tts.isSpeaking.collectAsState()
 -            val isAvailable by tts.isAvailable.collectAsState()
++        // 朗读、翻译只在 AI 消息上出现——你自己的话不用念也不用翻
++        if (message.role != MessageRole.USER) {
++        // 朗读
++        val tts = LocalTTSState.current
++        val speaking by tts.isSpeaking.collectAsState()
++        IconButton(
++            onClick = {
++                val text = message.parts
++                    .filterIsInstance<UIMessagePart.Text>()
++                    .joinToString("\n") { it.text }
++                if (text.isNotBlank()) {
++                    if (speaking) tts.stop() else tts.speak(text)
++                }
 +            },
 +            modifier = Modifier.size(32.dp),
 +        ) {
@@ -9505,8 +9700,21 @@ index 20f0c33..3719509 100644
 -                    .padding(8.dp)
 -                    .size(16.dp),
 -                tint = if (isAvailable) actionIconColor else actionIconColor.copy(alpha = 0.38f)
-+                imageVector = HugeIcons.Refresh03,
-+                contentDescription = stringResource(R.string.regenerate),
++                imageVector = if (speaking) HugeIcons.StopCircle else HugeIcons.VolumeHigh,
++                contentDescription = "朗读",
++                modifier = Modifier.size(16.dp),
++                tint = actionIconColor,
++            )
++        }
++
++        // 翻译
++        IconButton(
++            onClick = { showTranslateDialog = true },
++            modifier = Modifier.size(32.dp),
++        ) {
++            Icon(
++                imageVector = HugeIcons.Translate,
++                contentDescription = "翻译",
 +                modifier = Modifier.size(16.dp),
 +                tint = actionIconColor,
              )
@@ -9514,7 +9722,15 @@ index 20f0c33..3719509 100644
  
 -            // Translation button
 -            if (onTranslate != null) {
--                Icon(
++        }
++
++        // 撤回：只在用户自己的消息上、而且还没被 AI 看的时候才出现
++        if (message.role == MessageRole.USER && onRecall != null) {
++            IconButton(
++                onClick = onRecall,
++                modifier = Modifier.size(32.dp),
++            ) {
+                 Icon(
 -                    imageVector = HugeIcons.Translate,
 -                    contentDescription = stringResource(R.string.translate),
 -                    modifier = Modifier
@@ -9529,30 +9745,12 @@ index 20f0c33..3719509 100644
 -                        .padding(8.dp)
 -                        .size(16.dp),
 -                    tint = actionIconColor
--                )
--            }
-+        // 朗读、翻译只在 AI 消息上出现——你自己的话不用念也不用翻
-+        if (message.role != MessageRole.USER) {
-+        // 朗读
-+        val tts = LocalTTSState.current
-+        val speaking by tts.isSpeaking.collectAsState()
-+        IconButton(
-+            onClick = {
-+                val text = message.parts
-+                    .filterIsInstance<UIMessagePart.Text>()
-+                    .joinToString("\n") { it.text }
-+                if (text.isNotBlank()) {
-+                    if (speaking) tts.stop() else tts.speak(text)
-+                }
-+            },
-+            modifier = Modifier.size(32.dp),
-+        ) {
-+            Icon(
-+                imageVector = if (speaking) HugeIcons.StopCircle else HugeIcons.VolumeHigh,
-+                contentDescription = "朗读",
-+                modifier = Modifier.size(16.dp),
-+                tint = actionIconColor,
-+            )
++                    imageVector = HugeIcons.ArrowTurnBackward,
++                    contentDescription = "撤回",
++                    modifier = Modifier.size(16.dp),
++                    tint = actionIconColor,
+                 )
+             }
          }
  
 -        Icon(
@@ -9571,25 +9769,12 @@ index 20f0c33..3719509 100644
 -                .size(16.dp),
 -            tint = actionIconColor
 -        )
-+        // 翻译
-+        IconButton(
-+            onClick = { showTranslateDialog = true },
-+            modifier = Modifier.size(32.dp),
-+        ) {
-+            Icon(
-+                imageVector = HugeIcons.Translate,
-+                contentDescription = "翻译",
-+                modifier = Modifier.size(16.dp),
-+                tint = actionIconColor,
-+            )
-+        }
- 
+-
 -        ChatMessageBranchSelector(
 -            node = node,
 -            onUpdate = onUpdate,
 -        )
-+        }
- 
+-
 -        if (settings.displaySetting.showDateTimeInMessage) {
 -            Text(
 -                text = message.createdAt.toJavaLocalDateTime().toMessageTimeString(),
@@ -9617,7 +9802,7 @@ index 20f0c33..3719509 100644
      }
  
      // Translation dialog
-@@ -254,7 +253,15 @@ fun ChatMessageActionsSheet(
+@@ -254,7 +270,15 @@ fun ChatMessageActionsSheet(
      isFavorite: Boolean = false,
      onToggleFavorite: (() -> Unit)? = null,
      onWebViewPreview: () -> Unit,
@@ -9634,7 +9819,7 @@ index 20f0c33..3719509 100644
  ) {
      ModalBottomSheet(
          onDismissRequest = onDismissRequest,
-@@ -263,83 +270,128 @@ fun ChatMessageActionsSheet(
+@@ -263,83 +287,128 @@ fun ChatMessageActionsSheet(
          Column(
              modifier = Modifier
                  .fillMaxWidth()
@@ -9798,7 +9983,7 @@ index 20f0c33..3719509 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Edit01,
-@@ -348,7 +400,7 @@ fun ChatMessageActionsSheet(
+@@ -348,7 +417,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.edit),
@@ -9807,7 +9992,7 @@ index 20f0c33..3719509 100644
                      )
                  }
              }
-@@ -360,13 +412,15 @@ fun ChatMessageActionsSheet(
+@@ -360,13 +429,15 @@ fun ChatMessageActionsSheet(
                      onShare()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -9824,7 +10009,7 @@ index 20f0c33..3719509 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Share04,
-@@ -375,7 +429,7 @@ fun ChatMessageActionsSheet(
+@@ -375,7 +446,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.share),
@@ -9833,7 +10018,7 @@ index 20f0c33..3719509 100644
                      )
                  }
              }
-@@ -387,13 +441,15 @@ fun ChatMessageActionsSheet(
+@@ -387,13 +458,15 @@ fun ChatMessageActionsSheet(
                      onFork()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -9850,7 +10035,7 @@ index 20f0c33..3719509 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.GitFork,
-@@ -402,7 +458,7 @@ fun ChatMessageActionsSheet(
+@@ -402,7 +475,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.create_fork),
@@ -9859,7 +10044,7 @@ index 20f0c33..3719509 100644
                      )
                  }
              }
-@@ -414,25 +470,60 @@ fun ChatMessageActionsSheet(
+@@ -414,25 +487,60 @@ fun ChatMessageActionsSheet(
                          onToggleFavorite()
                      },
                      shape = MaterialTheme.shapes.medium,
@@ -9923,7 +10108,7 @@ index 20f0c33..3719509 100644
                          )
                      }
                  }
-@@ -445,6 +536,7 @@ fun ChatMessageActionsSheet(
+@@ -445,6 +553,7 @@ fun ChatMessageActionsSheet(
                      onDelete()
                  },
                  shape = MaterialTheme.shapes.medium,
@@ -9931,7 +10116,7 @@ index 20f0c33..3719509 100644
                  colors = CardDefaults.cardColors(
                      containerColor = MaterialTheme.colorScheme.errorContainer
                  )
-@@ -453,8 +545,9 @@ fun ChatMessageActionsSheet(
+@@ -453,8 +562,9 @@ fun ChatMessageActionsSheet(
                      verticalAlignment = Alignment.CenterVertically,
                      horizontalArrangement = Arrangement.spacedBy(16.dp),
                      modifier = Modifier
@@ -9942,7 +10127,7 @@ index 20f0c33..3719509 100644
                  ) {
                      Icon(
                          imageVector = HugeIcons.Delete01,
-@@ -463,7 +556,7 @@ fun ChatMessageActionsSheet(
+@@ -463,7 +573,7 @@ fun ChatMessageActionsSheet(
                      )
                      Text(
                          text = stringResource(R.string.delete),
@@ -14838,7 +15023,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..fd91587 100644
+index 6f7f137..6dabd9d 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -14889,7 +15074,12 @@ index 6f7f137..fd91587 100644
  import me.rerere.rikkahub.ui.components.ui.ErrorCardsDisplay
  import me.rerere.rikkahub.ui.components.ui.ListSelectableItem
  import me.rerere.rikkahub.ui.components.ui.RabbitLoadingIndicator
-@@ -127,6 +135,8 @@ fun ChatList(
+@@ -123,10 +131,13 @@ fun ChatList(
+     onDismissError: (Uuid) -> Unit = {},
+     onClearAllErrors: () -> Unit = {},
+     onRegenerate: (UIMessage) -> Unit = {},
++    onRecall: (UIMessage) -> Unit = {},
+     onEdit: (UIMessage) -> Unit = {},
      onForkMessage: (UIMessage) -> Unit = {},
      onDelete: (UIMessage) -> Unit = {},
      onUpdateMessage: (MessageNode) -> Unit = {},
@@ -14898,7 +15088,12 @@ index 6f7f137..fd91587 100644
      onClickSuggestion: (String) -> Unit = {},
      onTranslate: ((UIMessage, java.util.Locale) -> Unit)? = null,
      onClearTranslation: (UIMessage) -> Unit = {},
-@@ -169,6 +179,7 @@ fun ChatList(
+@@ -165,10 +176,12 @@ fun ChatList(
+                 onDismissError = onDismissError,
+                 onClearAllErrors = onClearAllErrors,
+                 onRegenerate = onRegenerate,
++                onRecall = onRecall,
+                 onEdit = onEdit,
                  onForkMessage = onForkMessage,
                  onDelete = onDelete,
                  onUpdateMessage = onUpdateMessage,
@@ -14906,7 +15101,12 @@ index 6f7f137..fd91587 100644
                  onClickSuggestion = onClickSuggestion,
                  onTranslate = onTranslate,
                  onClearTranslation = onClearTranslation,
-@@ -199,6 +210,7 @@ private fun ChatListNormal(
+@@ -195,10 +208,12 @@ private fun ChatListNormal(
+     onDismissError: (Uuid) -> Unit,
+     onClearAllErrors: () -> Unit,
+     onRegenerate: (UIMessage) -> Unit,
++    onRecall: (UIMessage) -> Unit,
+     onEdit: (UIMessage) -> Unit,
      onForkMessage: (UIMessage) -> Unit,
      onDelete: (UIMessage) -> Unit,
      onUpdateMessage: (MessageNode) -> Unit,
@@ -14914,7 +15114,7 @@ index 6f7f137..fd91587 100644
      onClickSuggestion: (String) -> Unit,
      onTranslate: ((UIMessage, java.util.Locale) -> Unit)?,
      onClearTranslation: (UIMessage) -> Unit,
-@@ -312,6 +324,15 @@ private fun ChatListNormal(
+@@ -312,6 +327,15 @@ private fun ChatListNormal(
                      .hazeSource(state = hazeState)
                      .padding(top = innerPadding.calculateTopPadding()),
              ) {
@@ -14930,7 +15130,7 @@ index 6f7f137..fd91587 100644
              itemsIndexed(
                  items = conversation.messageNodes,
                  key = { index, item -> item.id },
-@@ -329,42 +350,55 @@ private fun ChatListNormal(
+@@ -329,42 +353,58 @@ private fun ChatListNormal(
                          selectedKeys = selectedItems,
                          enabled = selecting,
                      ) {
@@ -14990,6 +15190,9 @@ index 6f7f137..fd91587 100644
 +                                onRegenerate = {
 +                                    onRegenerate(node.currentMessage)
 +                                },
++                                onRecall = if (node.currentMessage.role == me.rerere.ai.core.MessageRole.USER) {
++                                    { onRecall(node.currentMessage) }
++                                } else null,
 +                                onEdit = {
 +                                    onEdit(node.currentMessage)
 +                                },
@@ -15022,7 +15225,7 @@ index 6f7f137..fd91587 100644
                      }
                  }
              }
-@@ -603,6 +637,9 @@ private fun ChatListPreview(
+@@ -603,6 +643,9 @@ private fun ChatListPreview(
      onJumpToMessage: (Int) -> Unit
  ) {
      var searchQuery by remember { mutableStateOf("") }
@@ -15032,7 +15235,7 @@ index 6f7f137..fd91587 100644
  
      // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
      val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-@@ -617,8 +654,9 @@ private fun ChatListPreview(
+@@ -617,8 +660,9 @@ private fun ChatListPreview(
      Column(
          modifier = Modifier
              .padding(top = innerPadding.calculateTopPadding())
@@ -15044,7 +15247,7 @@ index 6f7f137..fd91587 100644
      ) {
          // 搜索框
          OutlinedTextField(
-@@ -673,9 +711,19 @@ private fun ChatListPreview(
+@@ -673,9 +717,19 @@ private fun ChatListPreview(
                          ),
                      horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                  ) {
@@ -15065,7 +15268,7 @@ index 6f7f137..fd91587 100644
                      ) {
                          Row(
                              modifier = Modifier
-@@ -846,4 +894,4 @@ private fun BoxScope.MessageJumper(
+@@ -846,4 +900,4 @@ private fun BoxScope.MessageJumper(
              }
          }
      }
@@ -15073,7 +15276,7 @@ index 6f7f137..fd91587 100644
 +}
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-index 5460f45..0a5a59d 100644
+index 5460f45..97747c5 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 @@ -2,9 +2,11 @@ package me.rerere.rikkahub.ui.pages.chat
@@ -15227,7 +15430,7 @@ index 5460f45..0a5a59d 100644
      val attachmentPickerActions = rememberChatAttachmentPickerActions(
          inputState = inputState,
          setting = setting,
-@@ -307,218 +339,265 @@ private fun ChatPageContent(
+@@ -307,218 +339,268 @@ private fun ChatPageContent(
  
      TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
  
@@ -15484,6 +15687,9 @@ index 5460f45..0a5a59d 100644
 +                    onRegenerate = {
 +                        vm.regenerateAtMessage(it)
 +                    },
++                    onRecall = { msg ->
++                        vm.recallMessage(msg)
++                    },
 +                    onEdit = {
 +                        inputState.editingMessage = it.id
 +                        inputState.setContents(it.parts)
@@ -15676,7 +15882,7 @@ index 5460f45..0a5a59d 100644
              )
          }
  
-@@ -531,10 +610,13 @@ private fun ChatPageContent(
+@@ -531,10 +613,13 @@ private fun ChatPageContent(
                  vm = vm,
                  attachmentPickerActions = attachmentPickerActions,
                  onStartVoiceMode = onStartVoiceMode,
@@ -15690,7 +15896,7 @@ index 5460f45..0a5a59d 100644
  }
  
  @Composable
-@@ -546,6 +628,9 @@ private fun ChatFilesPickerSheet(
+@@ -546,6 +631,9 @@ private fun ChatFilesPickerSheet(
      vm: ChatVM,
      attachmentPickerActions: ChatAttachmentPickerActions,
      onStartVoiceMode: () -> Unit,
@@ -15700,7 +15906,7 @@ index 5460f45..0a5a59d 100644
      onDismiss: () -> Unit,
  ) {
      val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-@@ -593,6 +678,8 @@ private fun ChatFilesPickerSheet(
+@@ -593,6 +681,8 @@ private fun ChatFilesPickerSheet(
                  vm.updateConversation(it)
                  vm.saveConversationAsync()
              },
@@ -15709,7 +15915,7 @@ index 5460f45..0a5a59d 100644
              showInjectionSheet = showInjectionSheet,
              onShowInjectionSheetChange = { showInjectionSheet = it },
              showCompressDialog = showCompressDialog,
-@@ -622,6 +709,7 @@ private fun ChatFilesPickerSheet(
+@@ -622,6 +712,7 @@ private fun ChatFilesPickerSheet(
  private fun TopBar(
      settings: Settings,
      conversation: Conversation,
@@ -15717,7 +15923,7 @@ index 5460f45..0a5a59d 100644
      drawerState: DrawerState,
      bigScreen: Boolean,
      previewMode: Boolean,
-@@ -636,6 +724,16 @@ private fun TopBar(
+@@ -636,6 +727,16 @@ private fun TopBar(
      }
  
      TopAppBar(
@@ -15734,7 +15940,7 @@ index 5460f45..0a5a59d 100644
          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
          navigationIcon = {
              if (!bigScreen) {
-@@ -660,6 +758,8 @@ private fun TopBar(
+@@ -660,6 +761,8 @@ private fun TopBar(
                  },
                  color = Color.Transparent,
              ) {
@@ -15743,7 +15949,7 @@ index 5460f45..0a5a59d 100644
                  Column {
                      val assistant = settings.getCurrentAssistant()
                      val model = settings.getCurrentChatModel()
-@@ -667,7 +767,7 @@ private fun TopBar(
+@@ -667,7 +770,7 @@ private fun TopBar(
                      Text(
                          text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                          maxLines = 1,
@@ -15752,7 +15958,7 @@ index 5460f45..0a5a59d 100644
                          overflow = TextOverflow.Ellipsis,
                      )
                      if (model != null && provider != null) {
-@@ -676,9 +776,7 @@ private fun TopBar(
+@@ -676,9 +779,7 @@ private fun TopBar(
                              overflow = TextOverflow.Ellipsis,
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
@@ -15763,6 +15969,70 @@ index 5460f45..0a5a59d 100644
                          )
                      }
                  }
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
+index f86b1da..7e1b487 100644
+--- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
+@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
+ import androidx.lifecycle.viewModelScope
+ import com.google.firebase.analytics.FirebaseAnalytics
+ import kotlinx.coroutines.Job
++import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.SharedFlow
+ import kotlinx.coroutines.flow.SharingStarted
+ import kotlinx.coroutines.flow.StateFlow
+@@ -204,11 +205,50 @@ class ChatVM(
+      * @param content 消息内容
+      * @param answer 是否触发消息生成，如果为false，则仅添加消息到消息列表中
+      */
++    // 延迟发送（微信那种攒着一起发）
++    private var delayedGenerationJob: Job? = null
++
+     fun handleMessageSend(content: List<UIMessagePart>,answer: Boolean = true) {
+         if (content.isEmptyInputMessage()) return
+         analytics.logEvent("ai_send_message", null)
+ 
+-        chatService.sendMessage(_conversationId, content, answer)
++        val delaySec = settings.value.displaySetting.messageSendDelaySeconds
++        // 正在生成 / 还有排队时走原队列，别插队
++        if (delaySec <= 0 || !answer || conversationJob.value != null) {
++            chatService.sendMessage(_conversationId, content, answer)
++            return
++        }
++
++        // 先把这条用户消息贴进对话（看得见），但不叫 AI；等输入框空着、停手 N 秒再叫
++        viewModelScope.launch {
++            chatService.appendUserMessageOnly(_conversationId, content)
++            scheduleDelayedGeneration(delaySec)
++        }
++    }
++
++    private fun scheduleDelayedGeneration(delaySec: Int) {
++        delayedGenerationJob?.cancel()
++        delayedGenerationJob = viewModelScope.launch {
++            val step = 200L
++            var idleMs = 0L
++            while (true) {
++                delay(step)
++                // 输入框里还有字 → 永远不发，重新计数
++                if (!inputState.isEmpty()) {
++                    idleMs = 0L
++                    continue
++                }
++                idleMs += step
++                if (idleMs >= delaySec * 1000L) break
++            }
++            chatService.triggerGeneration(_conversationId)
++        }
++    }
++
++    fun recallMessage(message: UIMessage) {
++        viewModelScope.launch {
++            chatService.recallUserMessage(_conversationId, message.id)
++        }
+     }
+ 
+     fun handleMessageEdit(parts: List<UIMessagePart>, messageId: Uuid) {
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ConversationList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ConversationList.kt
 index 370fcc5..2901a13 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ConversationList.kt
@@ -18063,7 +18333,7 @@ index 0000000..7514e03
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
 new file mode 100644
-index 0000000..a25ab0f
+index 0000000..3ca8a13
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
 @@ -0,0 +1,345 @@
@@ -18328,11 +18598,11 @@ index 0000000..a25ab0f
 +                                }
 +                            },
 +                            style = MaterialTheme.typography.labelSmall,
-+                            color = Color(0xFF7FA8D8),
++                            color = MaterialTheme.colorScheme.onSurfaceVariant,
 +                        )
 +                        Spacer(Modifier.width(16.dp))
 +                        Text("评论", modifier = Modifier.clickable { commentTarget = m },
-+                            style = MaterialTheme.typography.labelSmall, color = Color(0xFF7FA8D8))
++                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 +                    }
 +                    if (comments.isNotEmpty()) {
 +                        Spacer(Modifier.height(6.dp))
@@ -19751,7 +20021,7 @@ index 0000000..d40a1d2
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-index bad86ed..1147019 100644
+index bad86ed..52c8a30 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 @@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
@@ -19770,7 +20040,7 @@ index bad86ed..1147019 100644
  import me.rerere.hugeicons.stroke.ServerStack01
  import me.rerere.hugeicons.stroke.Settings03
  import me.rerere.hugeicons.stroke.Share04
-@@ -195,6 +197,19 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
+@@ -195,6 +197,20 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                          supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
                          headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
                      )
@@ -19780,6 +20050,7 @@ index bad86ed..1147019 100644
 +                        onClick = { navController.navigate(Screen.SettingCompanionSpace) },
 +                        leadingContent = { Icon(me.rerere.rikkahub.ui.components.ui.icons.HeartIcon, null) },
 +                        headlineContent = { Text("LOVE") },
++                        supportingContent = { Text("纪念日 · 日记 · 朋友圈") },
 +                    )
 +                    item(
 +                        onClick = { navController.navigate(Screen.Prompts) },
@@ -21213,6 +21484,56 @@ index 0000000..0c415de
 +        fontFile.delete()
 +    }
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
+index 46829be..bf9977f 100644
+--- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
+@@ -104,6 +104,45 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
+                             )
+                         },
+                     )
++                    item(
++                        headlineContent = { Text("后台保活") },
++                        supportingContent = {
++                            Text("让「生成中」和主动消息在切后台、锁屏后也能继续跑（去系统里允许忽略电池优化）")
++                        },
++                        trailingContent = {
++                            val ctx = androidx.compose.ui.platform.LocalContext.current
++                            androidx.compose.material3.TextButton(onClick = {
++                                runCatching {
++                                    val intent = android.content.Intent(
++                                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
++                                        android.net.Uri.parse("package:" + ctx.packageName),
++                                    )
++                                    ctx.startActivity(intent)
++                                }
++                            }) { Text("去设置") }
++                        },
++                    )
++                    item(
++                        headlineContent = { Text("消息延迟发送") },
++                        supportingContent = {
++                            Row(
++                                modifier = Modifier.fillMaxWidth(),
++                                verticalAlignment = Alignment.CenterVertically,
++                                horizontalArrangement = Arrangement.spacedBy(8.dp),
++                            ) {
++                                Slider(
++                                    value = displaySetting.messageSendDelaySeconds.toFloat(),
++                                    onValueChange = {
++                                        updateDisplaySetting(displaySetting.copy(messageSendDelaySeconds = it.roundToInt()))
++                                    },
++                                    valueRange = 0f..30f,
++                                    steps = 29,
++                                    modifier = Modifier.weight(1f)
++                                )
++                                Text(text = if (displaySetting.messageSendDelaySeconds == 0) "关" else "${displaySetting.messageSendDelaySeconds} 秒")
++                            }
++                        },
++                    )
+                     item(
+                         headlineContent = { Text(stringResource(R.string.setting_display_page_show_message_jumper_title)) },
+                         supportingContent = { Text(stringResource(R.string.setting_display_page_show_message_jumper_desc)) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesImagesPage.kt
 new file mode 100644
 index 0000000..65d36c6
