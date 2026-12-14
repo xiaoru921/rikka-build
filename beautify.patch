@@ -16315,7 +16315,7 @@ index 0000000..d3fcbaa
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt
 new file mode 100644
-index 0000000..0a9a102
+index 0000000..9dcdab4
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MemoryGraphView.kt
 @@ -0,0 +1,200 @@
@@ -16325,8 +16325,8 @@ index 0000000..0a9a102
 +import androidx.compose.foundation.background
 +import androidx.compose.foundation.border
 +import androidx.compose.foundation.clickable
++import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 +import androidx.compose.foundation.gestures.detectTransformGestures
-+import androidx.compose.foundation.gestures.detectDragGestures
 +import androidx.compose.foundation.layout.Box
 +import androidx.compose.foundation.layout.BoxWithConstraints
 +import androidx.compose.foundation.layout.fillMaxSize
@@ -16341,6 +16341,7 @@ index 0000000..0a9a102
 +import androidx.compose.runtime.mutableStateMapOf
 +import androidx.compose.runtime.remember
 +import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.geometry.Offset
 +import androidx.compose.ui.graphics.Color
@@ -16349,6 +16350,7 @@ index 0000000..0a9a102
 +import androidx.compose.ui.input.pointer.pointerInput
 +import androidx.compose.ui.platform.LocalDensity
 +import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextAlign
 +import androidx.compose.ui.unit.dp
 +import androidx.compose.ui.unit.sp
 +import me.rerere.rikkahub.data.model.MemoryItem
@@ -16356,10 +16358,17 @@ index 0000000..0a9a102
 +import kotlin.math.cos
 +import kotlin.math.sin
 +
++/** 画布的世界中心。节点默认撒在这附近，视图打开时也把这个点摆到屏幕正中。 */
++private const val WORLD_CENTER = 1400f
++
 +/**
-+ * 记忆库的可见画布：框可以拖、整张图可以缩放平移，同一文件夹的框之间画虚线。
++ * 记忆库的可见画布。
 + *
-+ * 坐标存在每条记忆里（x/y），拖动之后立刻写回，下次进来还在原位。
++ * 手势分工（避免互相抢）：
++ *  - 双指：缩放
++ *  - 单指左右上下拖：平移
++ *  - 长按后拖：移动那一个节点
++ *  - 轻点节点：打开编辑
 + */
 +@Composable
 +fun MemoryGraphView(
@@ -16369,14 +16378,13 @@ index 0000000..0a9a102
 +    modifier: Modifier = Modifier,
 +) {
 +    var scale by remember { mutableFloatStateOf(1f) }
-+    var offsetX by remember { mutableFloatStateOf(0f) }
-+    var offsetY by remember { mutableFloatStateOf(0f) }
++    var panX by remember { mutableFloatStateOf(0f) }
++    var panY by remember { mutableFloatStateOf(0f) }
 +
-+    // 拖动中的临时位置（避免每帧都写库）
 +    val dragPos = remember { mutableStateMapOf<String, Offset>() }
 +
 +    if (memories.isEmpty()) {
-+        Box(modifier = modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
++        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
 +            Text(
 +                "这里还没有记忆。",
 +                style = MaterialTheme.typography.bodySmall,
@@ -16386,21 +16394,21 @@ index 0000000..0a9a102
 +        return
 +    }
 +
-+    // 还没摆过的：按文件夹分簇，围成一圈
++    // 没摆过的：按文件夹分簇，各自围一圈
 +    val placed = remember(memories.map { it.id to (it.x to it.y) }) {
 +        val resolved = mutableMapOf<String, Offset>()
 +        val pending = memories.filter { it.x < 0f || it.y < 0f }
 +        memories.filter { it.x >= 0f && it.y >= 0f }.forEach {
 +            resolved[it.id] = Offset(it.x, it.y)
 +        }
-+        val groups = pending.groupBy { it.folder.ifBlank { "未分类" } }
-+        groups.entries.forEachIndexed { gi, (_, items) ->
-+            val centerAngle = if (groups.size == 1) 0.0 else (gi.toDouble() / groups.size) * 2 * PI
-+            val cx = 1400f + cos(centerAngle).toFloat() * 1100f
-+            val cy = 1400f + sin(centerAngle).toFloat() * 900f
++        val groups = pending.groupBy { it.folder.ifBlank { "未分类" } }.entries.toList()
++        groups.forEachIndexed { gi, (_, items) ->
++            val clusterAngle = if (groups.size == 1) 0.0 else (gi.toDouble() / groups.size) * 2 * PI
++            val cx = WORLD_CENTER + cos(clusterAngle).toFloat() * 620f
++            val cy = WORLD_CENTER + sin(clusterAngle).toFloat() * 620f
 +            items.forEachIndexed { i, m ->
 +                val a = (i.toDouble() / items.size.coerceAtLeast(1)) * 2 * PI
-+                val r = 260f + 40f * (i % 2)
++                val r = 200f + 30f * (i % 2)
 +                resolved[m.id] = Offset(
 +                    cx + cos(a).toFloat() * r,
 +                    cy + sin(a).toFloat() * r,
@@ -16410,85 +16418,62 @@ index 0000000..0a9a102
 +        resolved
 +    }
 +
-+    fun posOf(m: MemoryItem): Offset =
-+        dragPos[m.id] ?: placed[m.id] ?: Offset(1400f, 1400f)
-+
 +    val density = LocalDensity.current
-+    val nodeWidthPx = with(density) { 160.dp.toPx() }
 +    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
++    val nodeBg = MaterialTheme.colorScheme.surfaceContainerHigh
++    val nodeBorder = Color(0x33777777)
 +
 +    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-+        // 第一次进来把整张图居中
 +        val viewW = with(density) { maxWidth.toPx() }
 +        val viewH = with(density) { maxHeight.toPx() }
-+        val baseX = remember(viewW, viewH) { viewW / 2f - 1400f }
-+        val baseY = remember(viewW, viewH) { viewH / 2f - 1400f }
 +
-+        fun screen(o: Offset): Offset = Offset(
-+            (o.x + baseX) * scale + offsetX,
-+            (o.y + baseY) * scale + offsetY,
++        // 世界 → 屏幕：先把世界中心摆到屏幕中心，再叠加用户平移和缩放
++        fun toScreen(w: Offset): Offset = Offset(
++            viewW / 2f + (w.x - WORLD_CENTER + panX) * scale,
++            viewH / 2f + (w.y - WORLD_CENTER + panY) * scale,
 +        )
 +
-+        // 连线：同文件夹的两两相连
++        fun posOf(m: MemoryItem): Offset =
++            dragPos[m.id] ?: placed[m.id] ?: Offset(WORLD_CENTER, WORLD_CENTER)
++
++        // 1) 连线
 +        Canvas(modifier = Modifier.fillMaxSize()) {
 +            memories.groupBy { it.folder.ifBlank { "未分类" } }.forEach { (_, group) ->
 +                if (group.size < 2) return@forEach
 +                for (i in 0 until group.size - 1) {
-+                    val a = screen(posOf(group[i]))
-+                    val b = screen(posOf(group[i + 1]))
 +                    drawLine(
-+                        color = Color(0x66777777),
-+                        start = a,
-+                        end = b,
-+                        strokeWidth = 2f,
-+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f)),
++                        color = Color(0x55777777),
++                        start = toScreen(posOf(group[i])),
++                        end = toScreen(posOf(group[i + 1])),
++                        strokeWidth = 1.5f,
++                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
 +                    )
 +                }
 +            }
 +        }
 +
-+        // 整个画布的手势：缩放 + 平移
-+        Box(
-+            modifier = Modifier
-+                .fillMaxSize()
-+                .pointerInput(Unit) {
-+                    detectTransformGestures { _, pan, zoom, _ ->
-+                        scale = (scale * zoom).coerceIn(0.3f, 2.5f)
-+                        offsetX += pan.x
-+                        offsetY += pan.y
-+                    }
-+                }
-+        )
-+
-+        // 节点
++        // 2) 节点
 +        memories.forEach { m ->
-+            val p = screen(posOf(m))
++            val p = toScreen(posOf(m))
 +            Box(
 +                modifier = Modifier
 +                    .graphicsLayer {
-+                        translationX = p.x - nodeWidthPx / 2f
-+                        translationY = p.y - 40f
++                        translationX = p.x
++                        translationY = p.y
 +                    }
-+                    .widthIn(min = 120.dp, max = 200.dp)
-+                    .background(
-+                        MaterialTheme.colorScheme.surfaceContainerHigh,
-+                        RoundedCornerShape(10.dp),
-+                    )
-+                    .border(
-+                        1.dp,
-+                        Color(0x33777777),
-+                        RoundedCornerShape(10.dp),
-+                    )
++                    .widthIn(min = 90.dp, max = 180.dp)
++                    .background(nodeBg, RoundedCornerShape(8.dp))
++                    .border(1.dp, nodeBorder, RoundedCornerShape(8.dp))
 +                    .clickable { onOpen(m) }
 +                    .pointerInput(m.id) {
-+                        detectDragGestures(
++                        detectDragGesturesAfterLongPress(
 +                            onDragEnd = {
 +                                val d = dragPos.remove(m.id)
 +                                if (d != null) onMove(m, d.x, d.y)
 +                            },
 +                        ) { change, delta ->
 +                            change.consume()
-+                            val cur = dragPos[m.id] ?: posOf(m)
++                            val cur = posOf(m)
 +                            // delta 是屏幕像素，除以缩放换成世界坐标
 +                            dragPos[m.id] = Offset(
 +                                cur.x + delta.x / scale,
@@ -16496,25 +16481,40 @@ index 0000000..0a9a102
 +                            )
 +                        }
 +                    }
-+                    .padding(horizontal = 8.dp, vertical = 6.dp),
++                    .padding(horizontal = 8.dp, vertical = 5.dp),
 +            ) {
 +                Text(
 +                    text = (if (m.locked) "🔒 " else "") + m.title.ifBlank { "未命名" },
-+                    fontSize = 11.sp,
++                    fontSize = 10.sp,
 +                    fontWeight = FontWeight.Medium,
++                    textAlign = TextAlign.Center,
 +                    color = MaterialTheme.colorScheme.onSurface,
 +                    maxLines = 3,
 +                )
 +            }
 +        }
 +
-+        // 右下角：提示
++        // 3) 手势层：放在最上面，但用 matchParentSize 只接空白处
++        Box(
++            modifier = Modifier
++                .fillMaxSize()
++                .pointerInput(Unit) {
++                    detectTransformGestures(
++                        panZoomLock = false,
++                    ) { _, pan, zoom, _ ->
++                        scale = (scale * zoom).coerceIn(0.25f, 3f)
++                        panX += pan.x / scale
++                        panY += pan.y / scale
++                    }
++                }
++        )
++
 +        Text(
-+            text = "双指缩放 · 拖动空白处平移 · 拖框改位置 · 点框看详情",
++            text = "双指缩放 · 单指拖空白平移 · 长按拖框换位置 · 轻点看详情",
 +            fontSize = 10.sp,
 +            color = labelColor,
 +            modifier = Modifier
-+                .align(androidx.compose.ui.Alignment.BottomCenter)
++                .align(Alignment.BottomCenter)
 +                .padding(bottom = 8.dp),
 +        )
 +    }
