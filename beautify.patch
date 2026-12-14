@@ -3869,7 +3869,7 @@ index e49be76..6bf3a06 100644
 +    return text.substring(1, lastSlash)
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt b/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
-index 10a261e..127f2eb 100644
+index 10a261e..adfeca0 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
 @@ -31,6 +31,13 @@ data class Conversation(
@@ -3941,6 +3941,36 @@ index 10a261e..127f2eb 100644
              val node = newNodes
                  .getOrElse(index) { message.toMessageNode() }
  
+@@ -105,6 +151,18 @@ data class Conversation(
+     }
+ }
+ 
++/**
++ * 「自动触发」的来历：这条 AI 消息是谁触发的、当时发的提示词、发的什么、什么时候。
++ * 聊天页会在这条消息上面画一条分割线，点开能看详情。
++ */
++@Serializable
++data class TriggerMeta(
++    val kind: String = "",
++    val prompt: String = "",
++    val content: String = "",
++    val at: Long = 0L,
++)
++
+ @Serializable
+ data class MessageNode(
+     val id: Uuid = Uuid.random(),
+@@ -112,6 +170,10 @@ data class MessageNode(
+     val selectIndex: Int = 0,
+     @Transient
+     val isFavorite: Boolean = false,
++    /** 非空表示这条是系统自动触发的（主动消息 / 日记 / 朋友圈） */
++    val trigger: TriggerMeta? = null,
++    /** true 表示这条已经被撤回，只显示一行灰字提示 */
++    val recalled: Boolean = false,
+ ) {
+     val currentMessage get() = if (messages.isEmpty() || selectIndex !in messages.indices) {
+         throw IllegalStateException("MessageNode has no valid current message: messages.size=${messages.size}, selectIndex=$selectIndex")
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/DiaryEntry.kt b/app/src/main/java/me/rerere/rikkahub/data/model/DiaryEntry.kt
 new file mode 100644
 index 0000000..c75cd19
@@ -4413,10 +4443,10 @@ index 0000000..32c574b
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..969cb20
+index 0000000..b846981
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,389 @@
+@@ -0,0 +1,403 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -4642,7 +4672,14 @@ index 0000000..969cb20
 +            parts = listOf(UIMessagePart.Text(text)),
 +            // 填上模型：聊天页靠这个反查 model，没有它就不画头像和名字
 +            modelId = model.id,
-+        ).toMessageNode()
++        ).toMessageNode().copy(
++            trigger = me.rerere.rikkahub.data.model.TriggerMeta(
++                kind = "主动消息",
++                prompt = systemPrompt + "\n\n" + prompt,
++                content = text,
++                at = System.currentTimeMillis(),
++            )
++        )
 +        val updated = target.copy(messageNodes = target.messageNodes + newNode)
 +        runCatching {
 +            chatService.saveConversation(target.id, updated)
@@ -4731,7 +4768,14 @@ index 0000000..969cb20
 +                role = MessageRole.ASSISTANT,
 +                parts = listOf(UIMessagePart.Text(text)),
 +                modelId = model.id,
-+            ).toMessageNode()
++            ).toMessageNode().copy(
++                trigger = me.rerere.rikkahub.data.model.TriggerMeta(
++                    kind = if (kind == "diary") "日记" else if (kind == "moment") "朋友圈" else "自动",
++                    prompt = systemPrompt,
++                    content = text,
++                    at = System.currentTimeMillis(),
++                )
++            )
 +            chatService.saveConversation(target.id, target.copy(messageNodes = target.messageNodes + newNode))
 +
 +            runCatching {
@@ -5764,7 +5808,7 @@ index bc4a859..c2d6641 100644
      }
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..1833f8b 100644
+index 22abacc..d4fe3de 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -49,6 +49,7 @@ import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
@@ -5792,7 +5836,7 @@ index 22abacc..1833f8b 100644
      )
  }
  
-@@ -344,6 +348,72 @@ class ChatService(
+@@ -344,6 +348,75 @@ class ChatService(
          }
      }
  
@@ -5852,9 +5896,12 @@ index 22abacc..1833f8b 100644
 +        val updated = current.copy(messageNodes = current.messageNodes.map { node ->
 +            if (node.messages.any { it.id == messageId && it.role == MessageRole.USER }) {
 +                found = true
-+                node.copy(messages = node.messages.map { m ->
-+                    if (m.id == messageId) m.copy(parts = listOf(UIMessagePart.Text("（她撤回了一条消息）"))) else m
-+                })
++                node.copy(
++                    messages = node.messages.map { m ->
++                        if (m.id == messageId) m.copy(parts = listOf(UIMessagePart.Text("（她撤回了一条消息）"))) else m
++                    },
++                    recalled = true,
++                )
 +            } else node
 +        })
 +        if (!found) return false
@@ -5865,7 +5912,7 @@ index 22abacc..1833f8b 100644
      /** Enqueue immediately; the result belongs to this item even after edits or later turns. */
      fun enqueueVoiceMessage(conversationId: Uuid, text: String): Deferred<String?> {
          val session = sessionManager.getOrCreate(conversationId)
-@@ -391,7 +461,7 @@ class ChatService(
+@@ -391,7 +464,7 @@ class ChatService(
                  val settings = settingsStore.settingsFlow.first()
                  val assistant = settings.getAssistantById(currentConversation.assistantId)
                      ?: settings.getCurrentAssistant()
@@ -5874,7 +5921,7 @@ index 22abacc..1833f8b 100644
  
                  // 添加消息到列表
                  val newConversation = currentConversation.copy(
-@@ -439,7 +509,11 @@ class ChatService(
+@@ -439,7 +512,11 @@ class ChatService(
          return job
      }
  
@@ -5887,7 +5934,7 @@ index 22abacc..1833f8b 100644
          return parts.map { part ->
              when (part) {
                  is UIMessagePart.Text -> {
-@@ -447,7 +521,8 @@ class ChatService(
+@@ -447,7 +524,8 @@ class ChatService(
                          text = part.text.replaceRegexes(
                              assistant = assistant,
                              scope = AssistantAffectScope.USER,
@@ -5897,7 +5944,7 @@ index 22abacc..1833f8b 100644
                          )
                      )
                  }
-@@ -652,11 +727,19 @@ class ChatService(
+@@ -652,11 +730,19 @@ class ChatService(
                  settings = settings,
                  model = model,
                  processingStatus = session.processingStatus,
@@ -5921,7 +5968,7 @@ index 22abacc..1833f8b 100644
                      }
                  },
                  assistant = assistant,
-@@ -933,8 +1016,17 @@ class ChatService(
+@@ -933,8 +1019,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -5940,7 +5987,7 @@ index 22abacc..1833f8b 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +1053,7 @@ class ChatService(
+@@ -961,7 +1056,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -5949,7 +5996,7 @@ index 22abacc..1833f8b 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1078,38 @@ class ChatService(
+@@ -986,15 +1081,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -5993,7 +6040,7 @@ index 22abacc..1833f8b 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1311,7 @@ class ChatService(
+@@ -1196,7 +1314,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -6002,7 +6049,7 @@ index 22abacc..1833f8b 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1322,11 @@ class ChatService(
+@@ -1207,7 +1325,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -15038,7 +15085,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..6dabd9d 100644
+index 6f7f137..b619f23 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -15129,7 +15176,7 @@ index 6f7f137..6dabd9d 100644
      onClickSuggestion: (String) -> Unit,
      onTranslate: ((UIMessage, java.util.Locale) -> Unit)?,
      onClearTranslation: (UIMessage) -> Unit,
-@@ -312,6 +327,15 @@ private fun ChatListNormal(
+@@ -312,11 +327,26 @@ private fun ChatListNormal(
                      .hazeSource(state = hazeState)
                      .padding(top = innerPadding.calculateTopPadding()),
              ) {
@@ -15145,7 +15192,18 @@ index 6f7f137..6dabd9d 100644
              itemsIndexed(
                  items = conversation.messageNodes,
                  key = { index, item -> item.id },
-@@ -329,42 +353,58 @@ private fun ChatListNormal(
+             ) { index, node ->
+                 Column {
++                    // 「自动触发」分割线
++                    node.trigger?.let { meta -> AutoTriggerDivider(meta) }
++
++                    if (node.recalled) {
++                        RecalledNotice()
++                    } else {
+                     ListSelectableItem(
+                         key = node.id,
+                         onSelectChange = {
+@@ -329,42 +359,59 @@ private fun ChatListNormal(
                          selectedKeys = selectedItems,
                          enabled = selecting,
                      ) {
@@ -15237,10 +15295,11 @@ index 6f7f137..6dabd9d 100644
 +                                lastMessage = index == lastMessageIndex,
 +                            )
 +                        }
++                    }
                      }
                  }
              }
-@@ -603,6 +643,9 @@ private fun ChatListPreview(
+@@ -603,6 +650,9 @@ private fun ChatListPreview(
      onJumpToMessage: (Int) -> Unit
  ) {
      var searchQuery by remember { mutableStateOf("") }
@@ -15250,7 +15309,7 @@ index 6f7f137..6dabd9d 100644
  
      // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
      val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-@@ -617,8 +660,9 @@ private fun ChatListPreview(
+@@ -617,8 +667,9 @@ private fun ChatListPreview(
      Column(
          modifier = Modifier
              .padding(top = innerPadding.calculateTopPadding())
@@ -15262,7 +15321,7 @@ index 6f7f137..6dabd9d 100644
      ) {
          // 搜索框
          OutlinedTextField(
-@@ -673,9 +717,19 @@ private fun ChatListPreview(
+@@ -673,9 +724,19 @@ private fun ChatListPreview(
                          ),
                      horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                  ) {
@@ -15283,13 +15342,73 @@ index 6f7f137..6dabd9d 100644
                      ) {
                          Row(
                              modifier = Modifier
-@@ -846,4 +900,4 @@ private fun BoxScope.MessageJumper(
-             }
+@@ -847,3 +908,66 @@ private fun BoxScope.MessageJumper(
          }
      }
--}
+ }
++/** 「自动触发」分割线：两条消息之间一条线，中间小字可点开看详情。 */
++@Composable
++private fun AutoTriggerDivider(meta: me.rerere.rikkahub.data.model.TriggerMeta) {
++    var showDetail by remember { mutableStateOf(false) }
++
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(vertical = 4.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        Box(modifier = Modifier.weight(1f).height(1.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)))
++        Text(
++            text = "自动触发",
++            style = MaterialTheme.typography.labelSmall,
++            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
++            modifier = Modifier
++                .padding(horizontal = 8.dp)
++                .clickable { showDetail = true },
++        )
++        Box(modifier = Modifier.weight(1f).height(1.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)))
++    }
++
++    if (showDetail) {
++        val timeText = remember(meta.at) {
++            if (meta.at <= 0) "—" else java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault())
++                .format(java.util.Date(meta.at))
++        }
++        androidx.compose.material3.AlertDialog(
++            onDismissRequest = { showDetail = false },
++            title = { Text("自动触发 · ${meta.kind.ifBlank { "系统" }}") },
++            text = {
++                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                    Text("时间：$timeText", style = MaterialTheme.typography.bodySmall)
++                    if (meta.prompt.isNotBlank()) {
++                        Text("发给 AI 的提示词", style = MaterialTheme.typography.labelMedium)
++                        Text(meta.prompt, style = MaterialTheme.typography.bodySmall)
++                    }
++                    if (meta.content.isNotBlank()) {
++                        Text("发送内容", style = MaterialTheme.typography.labelMedium)
++                        Text(meta.content, style = MaterialTheme.typography.bodySmall)
++                    }
++                }
++            },
++            confirmButton = {
++                androidx.compose.material3.TextButton(onClick = { showDetail = false }) { Text("好") }
++            },
++        )
++    }
 +}
-\ No newline at end of file
++
++/** 撤回提示：一条灰字「你撤回了一条消息」，没有重新编辑。 */
++@Composable
++private fun RecalledNotice() {
++    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
++        Text(
++            text = "你撤回了一条消息",
++            style = MaterialTheme.typography.labelSmall,
++            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
++            modifier = Modifier.padding(vertical = 6.dp),
++        )
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 index 5460f45..97747c5 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
