@@ -1866,10 +1866,10 @@ index 0000000..236b99a
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt
 new file mode 100644
-index 0000000..71b3331
+index 0000000..fabc86b
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt
-@@ -0,0 +1,167 @@
+@@ -0,0 +1,170 @@
 +package me.rerere.rikkahub.data.ai.tools
 +
 +import kotlinx.serialization.json.Json
@@ -1908,7 +1908,10 @@ index 0000000..71b3331
 +    return buildList {
 +        add(Tool(
 +            name = "run_shell",
-+            description = "在设备上执行一条 shell 命令并返回输出（借 Shizuku 的权限）。",
++            description = "在设备上执行一条 shell 命令并返回输出（借 Shizuku 的权限）。" +
++                "可以直接用 input tap X Y 点屏幕、input swipe X1 Y1 X2 Y2 滑动、" +
++                "input text \"文字\" 打字、input keyevent 4 返回、keyevent 3 回主页、" +
++                "keyevent 187 切应用。这些都是允许的，用来帮用户点按钮、填表单。",
 +            parameters = {
 +                InputSchema.Obj(
 +                    properties = buildJsonObject {
@@ -3647,6 +3650,67 @@ index 10a261e..127f2eb 100644
              val node = newNodes
                  .getOrElse(index) { message.toMessageNode() }
  
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/DiaryEntry.kt b/app/src/main/java/me/rerere/rikkahub/data/model/DiaryEntry.kt
+new file mode 100644
+index 0000000..c75cd19
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/model/DiaryEntry.kt
+@@ -0,0 +1,55 @@
++package me.rerere.rikkahub.data.model
++
++import kotlinx.serialization.Serializable
++
++/** 一篇日记。author = user / ai。 */
++@Serializable
++data class DiaryEntry(
++    val id: String = "",
++    /** 归属助手（+"" 表示跟当前助手） */
++    val assistantId: String = "",
++    /** user / ai */
++    val author: String = "user",
++    val title: String = "",
++    val content: String = "",
++    /** 天气，可选 */
++    val weather: String = "",
++    /** 关键词，命中才注入 */
++    val keywords: String = "",
++    val createdAt: Long = System.currentTimeMillis(),
++) {
++    val isUser: Boolean get() = author != "ai"
++}
++
++/** 朋友圈的一条动态。 */
++@Serializable
++data class Moment(
++    val id: String = "",
++    val assistantId: String = "",
++    /** user / ai */
++    val author: String = "user",
++    val text: String = "",
++    /** 图片路径，逗号分隔 */
++    val images: String = "",
++    /** 点赞的人：user / ai，逗号分隔 */
++    val likedBy: String = "",
++    val createdAt: Long = System.currentTimeMillis(),
++) {
++    val isUser: Boolean get() = author != "ai"
++    val imageList: List<String> get() = images.split(',').map { it.trim() }.filter { it.isNotEmpty() }
++    val likeList: List<String> get() = likedBy.split(',').map { it.trim() }.filter { it.isNotEmpty() }
++    fun liked(by: String): Boolean = likeList.contains(by)
++}
++
++/** 一条评论。 */
++@Serializable
++data class MomentComment(
++    val id: String = "",
++    val momentId: String = "",
++    /** user / ai */
++    val author: String = "user",
++    val text: String = "",
++    val createdAt: Long = System.currentTimeMillis(),
++) {
++    val isUser: Boolean get() = author != "ai"
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
 new file mode 100644
 index 0000000..4b8e9a3
@@ -3750,10 +3814,10 @@ index 0000000..db44728
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/CompanionStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/CompanionStore.kt
 new file mode 100644
-index 0000000..6439adc
+index 0000000..20895e2
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/repository/CompanionStore.kt
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,99 @@
 +package me.rerere.rikkahub.data.repository
 +
 +import android.content.Context
@@ -3763,6 +3827,9 @@ index 0000000..6439adc
 +import kotlinx.serialization.builtins.ListSerializer
 +import kotlinx.serialization.json.Json
 +import me.rerere.rikkahub.data.model.Anniversary
++import me.rerere.rikkahub.data.model.DiaryEntry
++import me.rerere.rikkahub.data.model.Moment
++import me.rerere.rikkahub.data.model.MomentComment
 +
 +/**
 + * 情侣空间的存储（纪念日 / 日记 / 朋友圈都放这儿，各自一个 key）。
@@ -3776,9 +3843,45 @@ index 0000000..6439adc
 +        encodeDefaults = true
 +    }
 +    private val anniversarySerializer = ListSerializer(Anniversary.serializer())
++    private val diarySerializer = ListSerializer(DiaryEntry.serializer())
++    private val momentSerializer = ListSerializer(Moment.serializer())
++    private val commentSerializer = ListSerializer(MomentComment.serializer())
 +
 +    private val _anniversaries = MutableStateFlow(loadAnniversaries())
 +    val anniversaries: StateFlow<List<Anniversary>> = _anniversaries
++
++    private val _diaries = MutableStateFlow(loadList(KEY_DIARY, diarySerializer))
++    val diaries: StateFlow<List<DiaryEntry>> = _diaries
++
++    private val _moments = MutableStateFlow(loadList(KEY_MOMENT, momentSerializer))
++    val moments: StateFlow<List<Moment>> = _moments
++
++    private val _comments = MutableStateFlow(loadList(KEY_COMMENT, commentSerializer))
++    val comments: StateFlow<List<MomentComment>> = _comments
++
++    private fun <T> loadList(key: String, ser: kotlinx.serialization.KSerializer<List<T>>): List<T> {
++        val raw = prefs.getString(key, null) ?: return emptyList()
++        return runCatching { json.decodeFromString(ser, raw) }
++            .onFailure { Log.w(TAG, "load $key failed", it) }
++            .getOrDefault(emptyList())
++    }
++
++    private fun <T> saveList(key: String, ser: kotlinx.serialization.KSerializer<List<T>>, list: List<T>) {
++        runCatching { prefs.edit().putString(key, json.encodeToString(ser, list)).apply() }
++            .onFailure { Log.w(TAG, "save $key failed", it) }
++    }
++
++    fun updateDiaries(fn: (List<DiaryEntry>) -> List<DiaryEntry>) {
++        val next = fn(_diaries.value); _diaries.value = next; saveList(KEY_DIARY, diarySerializer, next)
++    }
++
++    fun updateMoments(fn: (List<Moment>) -> List<Moment>) {
++        val next = fn(_moments.value); _moments.value = next; saveList(KEY_MOMENT, momentSerializer, next)
++    }
++
++    fun updateComments(fn: (List<MomentComment>) -> List<MomentComment>) {
++        val next = fn(_comments.value); _comments.value = next; saveList(KEY_COMMENT, commentSerializer, next)
++    }
 +
 +    private fun loadAnniversaries(): List<Anniversary> {
 +        val raw = prefs.getString(KEY_ANNIVERSARY, null) ?: return emptyList()
@@ -3809,6 +3912,9 @@ index 0000000..6439adc
 +        private const val TAG = "CompanionStore"
 +        private const val PREFS = "companion_store"
 +        private const val KEY_ANNIVERSARY = "anniversaries_v1"
++        private const val KEY_DIARY = "diaries_v1"
++        private const val KEY_MOMENT = "moments_v1"
++        private const val KEY_COMMENT = "moment_comments_v1"
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt
@@ -16846,12 +16952,198 @@ index 0000000..d3fcbaa
 +        )
 +    }
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt
+new file mode 100644
+index 0000000..fcea70b
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt
+@@ -0,0 +1,180 @@
++package me.rerere.rikkahub.ui.pages.setting
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import me.rerere.rikkahub.data.datastore.getCurrentAssistant
++import me.rerere.rikkahub.data.model.Anniversary
++import me.rerere.rikkahub.data.model.AnniversaryType
++import me.rerere.rikkahub.data.model.DiaryEntry
++import me.rerere.rikkahub.data.repository.CompanionStore
++import org.koin.androidx.compose.koinViewModel
++import org.koin.compose.koinInject
++import java.time.LocalDate
++import java.time.temporal.ChronoUnit
++
++private fun typeEmoji(name: String): String = when (AnniversaryType.fromName(name)) {
++    AnniversaryType.LOVE -> "💗"
++    AnniversaryType.BIRTHDAY -> "🎂"
++    AnniversaryType.TRAVEL -> "✈️"
++    AnniversaryType.OTHER -> "📌"
++}
++
++private fun typeColors(name: String): Pair<Color, Color> = when (AnniversaryType.fromName(name)) {
++    AnniversaryType.LOVE -> Color(0xFFFFD6E2) to Color(0xFFFFA8C4)
++    AnniversaryType.BIRTHDAY -> Color(0xFFFFE6BF) to Color(0xFFFFC87A)
++    AnniversaryType.TRAVEL -> Color(0xFFCFE4F7) to Color(0xFFA5CCEE)
++    AnniversaryType.OTHER -> Color(0xFFE6E2EE) to Color(0xFFC9C3D6)
++}
++
++/** 纪念日列表。 */
++@Composable
++fun AnniversaryPage(vm: SettingVM = koinViewModel()) {
++    val settings by vm.settings.collectAsStateWithLifecycle()
++    val store: CompanionStore = koinInject()
++    val all by store.anniversaries.collectAsStateWithLifecycle()
++    val selfId = settings.getCurrentAssistant().id.toString()
++    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == selfId }
++    var editing by remember { mutableStateOf<Anniversary?>(null) }
++
++    Scaffold(
++        topBar = {
++            TopAppBar(
++                title = { Text("纪念日") },
++                navigationIcon = { BackButton() },
++                actions = { TextButton(onClick = { editing = Anniversary() }) { Text("新增") } },
++            )
++        },
++    ) { pad ->
++        LazyColumn(
++            modifier = Modifier.fillMaxSize().padding(pad),
++            contentPadding = PaddingValues(16.dp),
++            verticalArrangement = Arrangement.spacedBy(12.dp),
++        ) {
++            if (mine.isEmpty()) {
++                item {
++                    Text("还没有纪念日。点右上角「新增」记一个。",
++                        style = MaterialTheme.typography.bodySmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant)
++                }
++            }
++            items(mine.sortedBy { it.epochDay }) { a ->
++                AnniversaryCard(a) { editing = a }
++            }
++        }
++    }
++
++    editing?.let { target ->
++        AnniversaryEditDialog(target, onDismiss = { editing = null }) { saved ->
++            store.updateAnniversaries { list ->
++                val item = if (saved.id.isBlank()) saved.copy(id = java.util.UUID.randomUUID().toString()) else saved
++                if (list.any { it.id == item.id }) list.map { if (it.id == item.id) item else it } else list + item
++            }
++            editing = null
++        }
++    }
++}
++
++@Composable
++private fun AnniversaryCard(a: Anniversary, onClick: () -> Unit) {
++    val (c1, c2) = typeColors(a.type)
++    val today = LocalDate.now()
++    val date = LocalDate.ofEpochDay(a.epochDay)
++    val days = ChronoUnit.DAYS.between(date, today).toInt()
++    val passed = days >= 0
++
++    Box(
++        modifier = Modifier
++            .fillMaxWidth()
++            .height(190.dp)
++            .clip(RoundedCornerShape(20.dp))
++            .background(Brush.verticalGradient(listOf(c1, c2)))
++            .clickable { onClick() }
++            .padding(16.dp),
++    ) {
++        Column(modifier = Modifier.fillMaxSize()) {
++            Row(verticalAlignment = Alignment.CenterVertically) {
++                Text(typeEmoji(a.type), fontSize = 18.sp)
++                Spacer(Modifier.width(6.dp))
++                Text(a.title.ifBlank { "未命名" },
++                    style = MaterialTheme.typography.titleSmall,
++                    fontWeight = FontWeight.Bold,
++                    color = Color(0xFF6A4A56))
++            }
++            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
++                Column(horizontalAlignment = Alignment.CenterHorizontally) {
++                    Text(if (passed) "${days}" else "${-days}",
++                        fontSize = 56.sp, fontWeight = FontWeight.Bold, color = Color.White)
++                    Text(if (passed) "天" else "天后",
++                        fontSize = 14.sp, color = Color.White)
++                }
++            }
++            Text("${date.year}年${date.monthValue}月${date.dayOfMonth}日" + if (a.yearly) " · 每年纪念" else "",
++                style = MaterialTheme.typography.labelSmall, color = Color.White)
++            if (a.note.isNotBlank()) {
++                Text("「${a.note}」", style = MaterialTheme.typography.labelSmall,
++                    color = Color.White.copy(alpha = 0.9f), maxLines = 1)
++            }
++        }
++    }
++}
++
++@Composable
++private fun AnniversaryEditDialog(
++    initial: Anniversary,
++    onDismiss: () -> Unit,
++    onSave: (Anniversary) -> Unit,
++) {
++    var title by remember { mutableStateOf(initial.title) }
++    var type by remember { mutableStateOf(initial.type) }
++    var epochDay by remember { mutableStateOf(initial.epochDay) }
++    var yearly by remember { mutableStateOf(initial.yearly) }
++    var note by remember { mutableStateOf(initial.note) }
++
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        title = { Text(if (initial.id.isBlank()) "新增纪念日" else "编辑纪念日") },
++        text = {
++            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                OutlinedTextField(title, { title = it }, label = { Text("名字") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
++                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++                    listOf("LOVE" to "💗", "BIRTHDAY" to "🎂", "TRAVEL" to "✈️", "OTHER" to "📌").forEach { (k, e) ->
++                        FilterChip(selected = type == k, onClick = { type = k }, label = { Text("$e") })
++                    }
++                }
++                OutlinedTextField(
++                    value = if (epochDay == 0L) "" else LocalDate.ofEpochDay(epochDay).toString(),
++                    onValueChange = { v -> runCatching { epochDay = LocalDate.parse(v.trim()).toEpochDay() } },
++                    label = { Text("日期（2026-12-14）") }, modifier = Modifier.fillMaxWidth(), singleLine = true,
++                )
++                Row(verticalAlignment = Alignment.CenterVertically) {
++                    Text("每年纪念", modifier = Modifier.weight(1f))
++                    Switch(checked = yearly, onCheckedChange = { yearly = it })
++                }
++                OutlinedTextField(note, { note = it }, label = { Text("备注") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
++            }
++        },
++        confirmButton = {
++            TextButton(onClick = {
++                onSave(initial.copy(title = title.trim(), type = type, epochDay = epochDay, yearly = yearly, note = note.trim()))
++            }) { Text("保存") }
++        },
++        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
++    )
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
 new file mode 100644
-index 0000000..836edc3
+index 0000000..ecf6d37
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,187 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
@@ -16911,6 +17203,14 @@ index 0000000..836edc3
 +    val selfId = settings.getCurrentAssistant().id.toString()
 +    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == selfId }
 +
++    var page by remember { mutableStateOf("") }
++
++    when (page) {
++        "anniversary" -> { AnniversaryPage(); return }
++        "diary" -> { DiaryBooksPage(); return }
++        "moments" -> { MomentsPage(); return }
++    }
++
 +    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 +
 +    Scaffold(
@@ -16935,13 +17235,13 @@ index 0000000..836edc3
 +            }
 +
 +            item {
-+                SpaceEntryRow("💝", "纪念日", "${mine.size} 个日子", Color(0xFFFFE3EA), Color(0xFFFFB4C8))
++                SpaceEntryRow("💝", "纪念日", "${mine.size} 个日子", Color(0xFFFFE3EA), Color(0xFFFFB4C8)) { page = "anniversary" }
 +            }
 +            item {
-+                SpaceEntryRow("📔", "日记", "两个本子，一人一个", Color(0xFFE2EEFA), Color(0xFFB8D4F0))
++                SpaceEntryRow("📔", "日记", "两个本子，一人一个", Color(0xFFE2EEFA), Color(0xFFB8D4F0)) { page = "diary" }
 +            }
 +            item {
-+                SpaceEntryRow("🌟", "朋友圈", "还没开始", Color(0xFFF0E6FA), Color(0xFFE0C8F0))
++                SpaceEntryRow("🌟", "朋友圈", "还没开始", Color(0xFFF0E6FA), Color(0xFFE0C8F0)) { page = "moments" }
 +            }
 +
 +        }
@@ -16988,6 +17288,7 @@ index 0000000..836edc3
 +    subtitle: String,
 +    light: Color,
 +    dark: Color,
++    onClick: () -> Unit,
 +) {
 +    Row(
 +        modifier = Modifier
@@ -16995,7 +17296,7 @@ index 0000000..836edc3
 +            .padding(horizontal = 16.dp)
 +            .clip(RoundedCornerShape(20.dp))
 +            .background(Brush.horizontalGradient(listOf(light, dark)))
-+            .clickable { }
++            .clickable { onClick() }
 +            .padding(horizontal = 18.dp, vertical = 18.dp),
 +        verticalAlignment = Alignment.CenterVertically,
 +    ) {
@@ -17029,6 +17330,417 @@ index 0000000..836edc3
 +
 +        Text("›", fontSize = 22.sp, color = Color(0xFF5A3A46).copy(alpha = 0.5f))
 +    }
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
+new file mode 100644
+index 0000000..8bed78e
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
+@@ -0,0 +1,199 @@
++package me.rerere.rikkahub.ui.pages.setting
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import me.rerere.rikkahub.data.datastore.getCurrentAssistant
++import me.rerere.rikkahub.data.model.DiaryEntry
++import me.rerere.rikkahub.data.repository.CompanionStore
++import org.koin.androidx.compose.koinViewModel
++import org.koin.compose.koinInject
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++private fun dateText(ms: Long): String =
++    SimpleDateFormat("yyyy年M月d日", Locale.getDefault()).format(Date(ms))
++
++/** 日记首页：两个本子。 */
++@Composable
++fun DiaryBooksPage(vm: SettingVM = koinViewModel()) {
++    val settings by vm.settings.collectAsStateWithLifecycle()
++    val store: CompanionStore = koinInject()
++    val all by store.diaries.collectAsStateWithLifecycle()
++    val assistant = settings.getCurrentAssistant()
++    val assistantName = assistant.name.ifBlank { "它" }
++
++    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == assistant.id.toString() }
++    val userCount = mine.count { it.isUser }
++    val aiCount = mine.count { !it.isUser }
++
++    var opened by remember { mutableStateOf<String?>(null) }
++    var editingEntry by remember { mutableStateOf<DiaryEntry?>(null) }
++
++    if (opened != null) {
++        DiaryListPage(
++            owner = opened!!,
++            entries = mine.filter { if (opened == "user") it.isUser else !it.isUser }
++                .sortedByDescending { it.createdAt },
++            assistantName = assistantName,
++            onBack = { opened = null },
++            onOpen = { editingEntry = it },
++            onNew = { editingEntry = DiaryEntry(author = opened!!) },
++        )
++        editingEntry?.let { target ->
++            DiaryEditDialog(target, onDismiss = { editingEntry = null }) { saved ->
++                store.updateDiaries { list ->
++                    val item = if (saved.id.isBlank()) saved.copy(id = java.util.UUID.randomUUID().toString()) else saved
++                    if (list.any { it.id == item.id }) list.map { if (it.id == item.id) item else it } else list + item
++                }
++                editingEntry = null
++            }
++        }
++        return
++    }
++
++    Scaffold(topBar = {
++        TopAppBar(title = { Text("日记") }, navigationIcon = { BackButton() })
++    }) { pad ->
++        Column(
++            modifier = Modifier.fillMaxSize().padding(pad).padding(16.dp),
++            verticalArrangement = Arrangement.spacedBy(16.dp),
++        ) {
++            Text("两个本子，一人一个", style = MaterialTheme.typography.bodySmall,
++                color = MaterialTheme.colorScheme.onSurfaceVariant)
++
++            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
++                DiaryBook("我的日记", "你写的", "$userCount 篇",
++                    Color(0xFFFFE0D6), Color(0xFFF0AA96), Modifier.weight(1f)) { opened = "user" }
++                DiaryBook("$assistantName 的日记", "它写的", "$aiCount 篇",
++                    Color(0xFFC4DEF5), Color(0xFF78A5D2), Modifier.weight(1f)) { opened = "ai" }
++            }
++        }
++    }
++}
++
++@Composable
++private fun DiaryBook(title: String, sub: String, count: String, c1: Color, c2: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
++    Box(
++        modifier = modifier
++            .height(210.dp)
++            .clip(RoundedCornerShape(18.dp))
++            .background(Brush.verticalGradient(listOf(c1, c2)))
++            .clickable { onClick() },
++    ) {
++        // 书脊
++        Box(modifier = Modifier.fillMaxHeight().width(10.dp).background(c2.copy(alpha = 0.85f)))
++        Column(modifier = Modifier.fillMaxSize().padding(start = 22.dp, top = 26.dp, end = 12.dp)) {
++            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
++            Text(sub, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
++            Spacer(Modifier.weight(1f))
++            Text(count, style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.align(Alignment.End))
++        }
++    }
++}
++
++/** 日记目录：只列标题。 */
++@Composable
++private fun DiaryListPage(
++    owner: String,
++    entries: List<DiaryEntry>,
++    assistantName: String,
++    onBack: () -> Unit,
++    onOpen: (DiaryEntry) -> Unit,
++    onNew: () -> Unit,
++) {
++    var opened by remember { mutableStateOf<DiaryEntry?>(null) }
++
++    if (opened != null) {
++        DiaryEntryPage(opened!!, assistantName, onBack = { opened = null })
++        return
++    }
++
++    Scaffold(topBar = {
++        TopAppBar(
++            title = { Text(if (owner == "user") "我的日记" else "$assistantName 的日记") },
++            navigationIcon = { TextButton(onClick = onBack) { Text("‹ 返回") } },
++            actions = { TextButton(onClick = onNew) { Text("写一篇") } },
++        )
++    }) { pad ->
++        LazyColumn(modifier = Modifier.fillMaxSize().padding(pad)) {
++            items(entries) { e ->
++                Column(
++                    modifier = Modifier.fillMaxWidth().clickable { opened = e }.padding(horizontal = 20.dp, vertical = 14.dp),
++                ) {
++                    Text(dateText(e.createdAt), style = MaterialTheme.typography.labelSmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant)
++                    Text(e.title.ifBlank { "无题" }, style = MaterialTheme.typography.titleMedium)
++                }
++                HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = Color(0x22FFFFFF))
++            }
++        }
++    }
++}
++
++/** 正文页。 */
++@Composable
++private fun DiaryEntryPage(entry: DiaryEntry, assistantName: String, onBack: () -> Unit) {
++    Scaffold(topBar = {
++        TopAppBar(
++            title = { Text(if (entry.isUser) "我的日记" else "$assistantName 的日记") },
++            navigationIcon = { TextButton(onClick = onBack) { Text("‹ 返回") } },
++        )
++    }) { pad ->
++        LazyColumn(
++            modifier = Modifier.fillMaxSize().padding(pad).padding(horizontal = 24.dp),
++            horizontalAlignment = Alignment.CenterHorizontally,
++        ) {
++            item {
++                Spacer(Modifier.height(24.dp))
++                Text(entry.title.ifBlank { "无题" }, fontSize = 30.sp, fontWeight = FontWeight.Bold,
++                    textAlign = TextAlign.Center, color = Color(0xFF5A3A46))
++                Spacer(Modifier.height(6.dp))
++                Text(dateText(entry.createdAt) + if (entry.weather.isNotBlank()) " · ${entry.weather}" else "",
++                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
++                Spacer(Modifier.height(20.dp))
++                HorizontalDivider(modifier = Modifier.width(60.dp))
++                Spacer(Modifier.height(20.dp))
++            }
++            item {
++                Text(entry.content, style = MaterialTheme.typography.bodyLarge, lineHeight = 30.sp)
++            }
++        }
++    }
++}
++
++@Composable
++private fun DiaryEditDialog(initial: DiaryEntry, onDismiss: () -> Unit, onSave: (DiaryEntry) -> Unit) {
++    var title by remember { mutableStateOf(initial.title) }
++    var content by remember { mutableStateOf(initial.content) }
++    var weather by remember { mutableStateOf(initial.weather) }
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        title = { Text(if (initial.id.isBlank()) "写日记" else "改日记") },
++        text = {
++            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                OutlinedTextField(title, { title = it }, label = { Text("标题") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
++                OutlinedTextField(content, { content = it }, label = { Text("正文") }, modifier = Modifier.fillMaxWidth(), minLines = 6)
++                OutlinedTextField(weather, { weather = it }, label = { Text("天气（可空）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
++            }
++        },
++        confirmButton = { TextButton(onClick = { onSave(initial.copy(title = title.trim(), content = content.trim(), weather = weather.trim())) }) { Text("保存") } },
++        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
++    )
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
+new file mode 100644
+index 0000000..99b0fd5
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
+@@ -0,0 +1,200 @@
++package me.rerere.rikkahub.ui.pages.setting
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.items
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import me.rerere.rikkahub.data.datastore.getCurrentAssistant
++import me.rerere.rikkahub.data.model.Moment
++import me.rerere.rikkahub.data.repository.CompanionStore
++import org.koin.androidx.compose.koinViewModel
++import org.koin.compose.koinInject
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++private fun timeText(ms: Long): String =
++    SimpleDateFormat("M月d日 HH:mm", Locale.getDefault()).format(Date(ms))
++
++@Composable
++fun MomentsPage(vm: SettingVM = koinViewModel()) {
++    val settings by vm.settings.collectAsStateWithLifecycle()
++    val store: CompanionStore = koinInject()
++    val all by store.moments.collectAsStateWithLifecycle()
++    val allComments by store.comments.collectAsStateWithLifecycle()
++    val assistant = settings.getCurrentAssistant()
++    val assistantName = assistant.name.ifBlank { "它" }
++    val selfId = assistant.id.toString()
++
++    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == selfId }
++        .sortedByDescending { it.createdAt }
++
++    var composing by remember { mutableStateOf(false) }
++    var commentTarget by remember { mutableStateOf<Moment?>(null) }
++
++    if (composing) {
++        MomentComposeDialog(onDismiss = { composing = false }) { text ->
++            store.updateMoments { list ->
++                list + Moment(
++                    id = java.util.UUID.randomUUID().toString(),
++                    assistantId = selfId,
++                    author = "user",
++                    text = text,
++                )
++            }
++            composing = false
++        }
++    }
++
++    commentTarget?.let { target ->
++        MomentCommentDialog(target, assistantName, assistantName, onDismiss = { commentTarget = null }) { text ->
++            store.updateComments { list ->
++                list + me.rerere.rikkahub.data.model.MomentComment(
++                    id = java.util.UUID.randomUUID().toString(),
++                    momentId = target.id,
++                    author = "user",
++                    text = text,
++                )
++            }
++            commentTarget = null
++        }
++    }
++
++    Scaffold(
++        topBar = {
++            TopAppBar(
++                title = { Text("朋友圈") },
++                navigationIcon = { BackButton() },
++            )
++        },
++        floatingActionButton = {
++            FloatingActionButton(onClick = { composing = true }) { Text("✎", fontSize = 22.sp) }
++        },
++    ) { pad ->
++        LazyColumn(modifier = Modifier.fillMaxSize().padding(pad)) {
++            item {
++                // 封面 + 头像
++                Box(
++                    modifier = Modifier.fillMaxWidth().height(180.dp)
++                        .background(Brush.verticalGradient(listOf(Color(0xFFFFD6E2), Color(0xFFE8C7D8)))),
++                )
++            }
++            item {
++                Column(modifier = Modifier.padding(16.dp)) {
++                    Text("纪彦汝", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
++                    Text(settings.getCurrentAssistant().name.ifBlank { "它" } + " 的朋友圈",
++                        style = MaterialTheme.typography.labelSmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant)
++                }
++            }
++
++            items(mine) { m ->
++                val likes = m.likeList
++                val comments = allComments.filter { it.momentId == m.id }.sortedBy { it.createdAt }
++                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
++                    Row(verticalAlignment = Alignment.CenterVertically) {
++                        Box(
++                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(18.dp))
++                                .background(if (m.isUser) Color(0xFFA5CCEE) else Color(0xFFFFB2CD)),
++                        )
++                        Spacer(Modifier.width(10.dp))
++                        Column {
++                            Text(if (m.isUser) "纪彦汝" else assistantName,
++                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
++                            Text(timeText(m.createdAt), style = MaterialTheme.typography.labelSmall,
++                                color = MaterialTheme.colorScheme.onSurfaceVariant)
++                        }
++                    }
++                    Spacer(Modifier.height(6.dp))
++                    Text(m.text, style = MaterialTheme.typography.bodyMedium)
++                    Spacer(Modifier.height(6.dp))
++                    Row(verticalAlignment = Alignment.CenterVertically) {
++                        Text("♡ ${if (likes.isEmpty()) "赞" else likes.size}",
++                            modifier = Modifier.clickable {
++                                val has = m.liked("user")
++                                store.updateMoments { list ->
++                                    list.map {
++                                        if (it.id == m.id) {
++                                            val l = it.likeList.toMutableList()
++                                            if (has) l.remove("user") else l.add("user")
++                                            it.copy(likedBy = l.joinToString(","))
++                                        } else it
++                                    }
++                                }
++                            },
++                            style = MaterialTheme.typography.labelSmall,
++                            color = Color(0xFF7FA8D8),
++                        )
++                        Spacer(Modifier.width(16.dp))
++                        Text("评论", modifier = Modifier.clickable { commentTarget = m },
++                            style = MaterialTheme.typography.labelSmall, color = Color(0xFF7FA8D8))
++                    }
++                    if (comments.isNotEmpty()) {
++                        Spacer(Modifier.height(6.dp))
++                        Column(
++                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
++                                .background(Color(0x14FFFFFF)).padding(10.dp),
++                            verticalArrangement = Arrangement.spacedBy(4.dp),
++                        ) {
++                            comments.forEach { c ->
++                                Text("${if (c.isUser) "纪彦汝" else assistantName}：${c.text}",
++                                    style = MaterialTheme.typography.labelSmall)
++                            }
++                        }
++                    }
++                    HorizontalDivider(modifier = Modifier.padding(top = 10.dp), color = Color(0x22FFFFFF))
++                }
++            }
++        }
++    }
++}
++
++@Composable
++private fun MomentComposeDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
++    var text by remember { mutableStateOf("") }
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        title = { Text("发朋友圈") },
++        text = {
++            OutlinedTextField(text, { text = it }, label = { Text("在想什么…") }, minLines = 4, modifier = Modifier.fillMaxWidth())
++        },
++        confirmButton = { TextButton(onClick = { onSave(text.trim()) }) { Text("发") } },
++        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
++    )
++}
++
++@Composable
++private fun MomentCommentDialog(
++    moment: Moment,
++    userLabel: String,
++    aiLabel: String,
++    onDismiss: () -> Unit,
++    onSave: (String) -> Unit,
++) {
++    var text by remember { mutableStateOf("") }
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        title = { Text("评论") },
++        text = {
++            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                Text(moment.text, style = MaterialTheme.typography.bodySmall)
++                OutlinedTextField(text, { text = it }, label = { Text("说点什么") }, modifier = Modifier.fillMaxWidth())
++            }
++        },
++        confirmButton = { TextButton(onClick = { onSave(text.trim()) }) { Text("发") } },
++        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
++    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingDecorPresetsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingDecorPresetsPage.kt
 new file mode 100644
@@ -18369,7 +19081,7 @@ index 0000000..d40a1d2
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-index bad86ed..4684d24 100644
+index bad86ed..1147019 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 @@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
@@ -18388,7 +19100,7 @@ index bad86ed..4684d24 100644
  import me.rerere.hugeicons.stroke.ServerStack01
  import me.rerere.hugeicons.stroke.Settings03
  import me.rerere.hugeicons.stroke.Share04
-@@ -195,6 +197,20 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
+@@ -195,6 +197,19 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                          supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
                          headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
                      )
@@ -18398,7 +19110,6 @@ index bad86ed..4684d24 100644
 +                        onClick = { navController.navigate(Screen.SettingCompanionSpace) },
 +                        leadingContent = { Icon(me.rerere.rikkahub.ui.components.ui.icons.HeartIcon, null) },
 +                        headlineContent = { Text("LOVE") },
-+                        supportingContent = { Text("纪念日、日记、朋友圈——一个助手一个 LOVE") },
 +                    )
 +                    item(
 +                        onClick = { navController.navigate(Screen.Prompts) },
