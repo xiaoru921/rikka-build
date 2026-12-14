@@ -1630,7 +1630,7 @@ index 8cbf970..36a6c80 100644
          }
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt
 new file mode 100644
-index 0000000..ef59fc1
+index 0000000..236b99a
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt
 @@ -0,0 +1,179 @@
@@ -1714,7 +1714,7 @@ index 0000000..ef59fc1
 +                source = "ai_created",
 +            )
 +
-+            settingsStore.update { s -> s.copy(memories = s.memories + item) }
++            me.rerere.rikkahub.data.repository.MemoryStore.instance?.update { it + item }
 +
 +            listOf(UIMessagePart.Text("""{"success":true,"id":"${item.id}"}"""))
 +        },
@@ -1754,8 +1754,8 @@ index 0000000..ef59fc1
 +            val importance = p["importance"]?.jsonPrimitive?.floatOrNull
 +
 +            var updated = false
-+            settingsStore.update { s ->
-+                val list = s.memories.map {
++            me.rerere.rikkahub.data.repository.MemoryStore.instance?.update { current ->
++                val list = current.map {
 +                    if (it.title == title) {
 +                        updated = true
 +                        it.copy(
@@ -1768,7 +1768,7 @@ index 0000000..ef59fc1
 +                        it
 +                    }
 +                }
-+                s.copy(memories = list)
++                list
 +            }
 +
 +            listOf(UIMessagePart.Text("""{"success":$updated}"""))
@@ -1792,8 +1792,8 @@ index 0000000..ef59fc1
 +        execute = {
 +            val p = it.jsonObject
 +            val title = p["title"]?.jsonPrimitive?.contentOrNull ?: error("title is required")
-+            settingsStore.update { s ->
-+                s.copy(memories = s.memories.filterNot { it.title == title })
++            me.rerere.rikkahub.data.repository.MemoryStore.instance?.update { current ->
++                current.filterNot { it.title == title }
 +            }
 +            listOf(UIMessagePart.Text("""{"success":true}"""))
 +        },
@@ -1806,7 +1806,7 @@ index 0000000..ef59fc1
 +            InputSchema.Obj(properties = buildJsonObject {})
 +        },
 +        execute = {
-+            val titles = settingsStore.settingsFlow.value.memories
++            val titles = me.rerere.rikkahub.data.repository.MemoryStore.instance?.memories?.value.orEmpty()
 +                .filter { it.assistantId.isEmpty() || it.assistantId == assistantId }
 +                .joinToString("\",\"") { it.title }
 +            listOf(UIMessagePart.Text("""{"titles":["$titles"]}"""))
@@ -1815,7 +1815,7 @@ index 0000000..ef59fc1
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
 new file mode 100644
-index 0000000..33b479b
+index 0000000..e5deded
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
 @@ -0,0 +1,99 @@
@@ -1843,7 +1843,7 @@ index 0000000..33b479b
 +    ): List<UIMessage> {
 +        // 只取「全局」和「这个助手自己的」两类
 +        val selfId = ctx.assistant.id.toString()
-+        val all = ctx.settings.memories.filter {
++        val all = me.rerere.rikkahub.data.repository.MemoryStore.instance?.memories?.value.orEmpty().filter {
 +            it.assistantId.isEmpty() || it.assistantId == selfId
 +        }
 +        if (all.isEmpty()) return messages
@@ -2312,7 +2312,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..5dfc8a0 100644
+index 205e822..237f60d 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -2428,7 +2428,7 @@ index 205e822..5dfc8a0 100644
      val displaySetting: DisplaySetting = DisplaySetting(),
 +    // 全局正则：跟助手无关的一套脚本，所有会话共用（酒馆语义，见 data/st/regex）
 +    val globalRegexes: List<RegexScript> = emptyList(),
-+    // 记忆库：节点式，按关键词挑几条注入，见 data/model/MemoryItem.kt
++    // 已废弃：记忆库现在存在 MemoryStore（独立文件），这里留着只是为了不破坏旧存档
 +    val memories: List<me.rerere.rikkahub.data.model.MemoryItem> = emptyList(),
 +    // 每轮最多带几条记忆（锁定的不受限）
 +    val memoryInjectLimit: Int = 5,
@@ -3504,6 +3504,75 @@ index d2f2753..4a1eeae 100644
          )
      }
  
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt
+new file mode 100644
+index 0000000..db0f2c5
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt
+@@ -0,0 +1,63 @@
++package me.rerere.rikkahub.data.repository
++
++import android.content.Context
++import android.util.Log
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.serialization.builtins.ListSerializer
++import kotlinx.serialization.json.Json
++import me.rerere.rikkahub.data.model.MemoryItem
++
++/**
++ * 记忆库的独立存储。
++ *
++ * **刻意不放在 `Settings` 里**：设置那份 JSON 每次加字段、每次整份重写，
++ * 记忆混在里面，一旦哪次序列化出问题就整份丢——之前已经踩过。
++ *
++ * 这里自己一个文件、自己一份 JSON，写坏了也只坏记忆库。
++ */
++class MemoryStore(context: Context) {
++    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++    private val json = Json {
++        ignoreUnknownKeys = true
++        encodeDefaults = true
++    }
++    private val serializer = ListSerializer(MemoryItem.serializer())
++
++    private val _memories = MutableStateFlow(load())
++    val memories: StateFlow<List<MemoryItem>> = _memories
++
++    private fun load(): List<MemoryItem> {
++        val raw = prefs.getString(KEY, null) ?: return emptyList()
++        return runCatching { json.decodeFromString(serializer, raw) }
++            .onFailure { Log.w(TAG, "load failed, keeping empty", it) }
++            .getOrDefault(emptyList())
++    }
++
++    private fun persist(list: List<MemoryItem>) {
++        runCatching {
++            prefs.edit().putString(KEY, json.encodeToString(serializer, list)).apply()
++        }.onFailure { Log.w(TAG, "persist failed", it) }
++    }
++
++    fun update(fn: (List<MemoryItem>) -> List<MemoryItem>) {
++        val next = fn(_memories.value)
++        _memories.value = next
++        persist(next)
++    }
++
++    init {
++        instance = this
++    }
++
++    companion object {
++        /** 全局唯一实例；注入器（Transformer / 工具）拿不到 Koin 时靠它。 */
++        @Volatile
++        var instance: MemoryStore? = null
++            private set
++
++        private const val TAG = "MemoryStore"
++        private const val PREFS = "memory_store"
++        private const val KEY = "memories_v1"
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
 index 0000000..dd50092
@@ -4688,13 +4757,16 @@ index 0000000..eda38db
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt b/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
-index cba723d..a28f847 100644
+index cba723d..879f514 100644
 --- a/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
-@@ -27,6 +27,17 @@ val appModule = module {
+@@ -27,6 +27,20 @@ val appModule = module {
          AppEventBus()
      }
  
++    // 记忆库：独立存储，不跟 Settings 混在一起
++    single { me.rerere.rikkahub.data.repository.MemoryStore(get()) }
++
 +    // 主动消息执行器：App 里只有一个，设置页要能拿到它触发"试一次"
 +    single {
 +        me.rerere.rikkahub.data.service.ProactiveMessageRunner(
@@ -4709,7 +4781,7 @@ index cba723d..a28f847 100644
      single {
          LocalTools(get(), get(), get(), get())
      }
-@@ -80,6 +91,7 @@ val appModule = module {
+@@ -80,6 +94,7 @@ val appModule = module {
      single {
          ChatToolFactory(
              json = get(),
@@ -17352,10 +17424,10 @@ index 0000000..07a6520
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
 new file mode 100644
-index 0000000..8e45c3d
+index 0000000..161d4ff
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
-@@ -0,0 +1,425 @@
+@@ -0,0 +1,428 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -17402,13 +17474,15 @@ index 0000000..8e45c3d
 +@Composable
 +fun SettingMemoryPage(vm: SettingVM = koinViewModel()) {
 +    val settings by vm.settings.collectAsStateWithLifecycle()
++    val memoryStore: me.rerere.rikkahub.data.repository.MemoryStore = org.koin.compose.koinInject()
++    val allMemories by memoryStore.memories.collectAsStateWithLifecycle()
 +
 +    // 当前在看哪个库："" = 全局，否则是助手 id
 +    var activeOwner by remember { mutableStateOf("") }
 +    var query by remember { mutableStateOf("") }
 +    var graphMode by remember { mutableStateOf(false) }
 +
-+    val memories = settings.memories.filter { it.assistantId == activeOwner }
++    val memories = allMemories.filter { it.assistantId == activeOwner }
 +    var editing by remember { mutableStateOf<MemoryItem?>(null) }
 +    var creating by remember { mutableStateOf(false) }
 +
@@ -17422,15 +17496,16 @@ index 0000000..8e45c3d
 +            assistantId = activeOwner,
 +            updatedAt = System.currentTimeMillis(),
 +        )
-+        val latest = vm.settings.value.memories.toMutableList()
-+        val index = latest.indexOfFirst { it.id == withId.id }
-+        if (index >= 0) latest[index] = stamped else latest.add(stamped)
-+        vm.updateSettings(vm.settings.value.copy(memories = latest))
++        memoryStore.update { current ->
++            val list = current.toMutableList()
++            val index = list.indexOfFirst { it.id == withId.id }
++            if (index >= 0) list[index] = stamped else list.add(stamped)
++            list
++        }
 +    }
 +
 +    fun delete(item: MemoryItem) {
-+        val latest = vm.settings.value.memories.filterNot { it.id == item.id }
-+        vm.updateSettings(vm.settings.value.copy(memories = latest))
++        memoryStore.update { current -> current.filterNot { it.id == item.id } }
 +    }
 +
 +    fun toggleLock(item: MemoryItem) {
