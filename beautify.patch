@@ -112,10 +112,10 @@ index 173c9d8..d466dd5 100644
          DatabaseUtil.setCursorWindowSize(32 * 1024 * 1024)
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
-index bef7871..02df7ff 100644
+index bef7871..7d522b5 100644
 --- a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
-@@ -1,220 +1,233 @@
+@@ -1,220 +1,234 @@
 -package me.rerere.rikkahub
 -
 -import android.annotation.SuppressLint
@@ -374,6 +374,7 @@ index bef7871..02df7ff 100644
 +import me.rerere.rikkahub.ui.pages.excerpt.ExcerptEditorPage
 +import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesColorsPage
 +import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesAlphaPage
++import me.rerere.rikkahub.ui.pages.setting.CompanionSpacePage
 +import me.rerere.rikkahub.ui.pages.setting.SettingMemoryPage
 +import me.rerere.rikkahub.ui.pages.setting.SettingProactivePage
 +import me.rerere.rikkahub.ui.pages.setting.SettingPreferencesImagesPage
@@ -551,7 +552,7 @@ index bef7871..02df7ff 100644
          val destination = when (intent.action) {
              ACTION_TRANSLATE -> Screen.Translator
              Intent.ACTION_SEND -> Screen.ShareHandler(
-@@ -224,511 +237,595 @@ class RouteActivity : ComponentActivity() {
+@@ -224,511 +238,601 @@ class RouteActivity : ComponentActivity() {
              Intent.ACTION_PROCESS_TEXT -> Screen.ShareHandler(
                  text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty(),
              )
@@ -968,6 +969,9 @@ index bef7871..02df7ff 100644
 +                            }
 +                            entry<Screen.SettingMemory> {
 +                                SettingMemoryPage()
++                            }
++                            entry<Screen.SettingCompanionSpace> {
++                                CompanionSpacePage()
 +                            }
 +                            entry<Screen.SettingPreferencesAlpha> {
 +                                SettingPreferencesAlphaPage()
@@ -1475,6 +1479,9 @@ index bef7871..02df7ff 100644
 +    data object SettingMemory : Screen
 +
 +    @Serializable
++    data object SettingCompanionSpace : Screen
++
++    @Serializable
 +    data object SettingPreferencesImages : Screen
 +
 +    @Serializable
@@ -1852,10 +1859,10 @@ index 0000000..236b99a
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt
 new file mode 100644
-index 0000000..5b6722a
+index 0000000..6f3f42b
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,89 @@
 +package me.rerere.rikkahub.data.ai.tools
 +
 +import kotlinx.serialization.json.Json
@@ -1920,6 +1927,26 @@ index 0000000..5b6722a
 +                    } else {
 +                        listOf(UIMessagePart.Text(ShizukuShell.exec(command)))
 +                    }
++                }
++            },
++        ),
++        Tool(
++            name = "look_at_screen",
++            description = "截取用户此刻的手机屏幕并查看，同时告诉你现在几点。屏幕上有什么就会看到什么。",
++            parameters = {
++                InputSchema.Obj(properties = buildJsonObject {})
++            },
++            execute = {
++                val url = me.rerere.rikkahub.utils.ScreenCapture.captureToDataUrl()
++                val now = java.time.LocalDateTime.now()
++                val timeText = "%02d:%02d".format(now.hour, now.minute)
++                if (url == null) {
++                    listOf(UIMessagePart.Text("截屏失败：没有 Shizuku 授权，或者这个界面不允许截屏。现在是 $timeText。"))
++                } else {
++                    listOf(
++                        UIMessagePart.Text("现在是 $timeText，这是用户此刻的屏幕："),
++                        UIMessagePart.Image(url = url),
++                    )
 +                }
 +            },
 +        ),
@@ -3287,6 +3314,47 @@ index 0000000..ef4ca31
 +            ?.forEach { it.delete() }
 +    }
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/Anniversary.kt b/app/src/main/java/me/rerere/rikkahub/data/model/Anniversary.kt
+new file mode 100644
+index 0000000..f79f0fd
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/model/Anniversary.kt
+@@ -0,0 +1,35 @@
++package me.rerere.rikkahub.data.model
++
++import kotlinx.serialization.Serializable
++
++/** 纪念日的类别，决定卡片上的图标和颜色。 */
++enum class AnniversaryType {
++    LOVE, BIRTHDAY, TRAVEL, OTHER;
++
++    companion object {
++        fun fromName(name: String): AnniversaryType =
++            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: OTHER
++    }
++}
++
++/**
++ * 一个纪念日。
++ *
++ * [epochDay] 存的是「1970-01-01 起第几天」，跟时区无关，算天数最省事。
++ */
++@Serializable
++data class Anniversary(
++    val id: String = "",
++    /** 归属助手；"" = 跟当前助手走（情侣空间是按助手分的） */
++    val assistantId: String = "",
++    val title: String = "",
++    /** LOVE / BIRTHDAY / TRAVEL / OTHER */
++    val type: String = "OTHER",
++    val epochDay: Long = 0L,
++    /** 每年纪念：会滚到下一个周年 */
++    val yearly: Boolean = true,
++    val note: String = "",
++    val createdAt: Long = System.currentTimeMillis(),
++) {
++    val typeEnum: AnniversaryType get() = AnniversaryType.fromName(type)
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt b/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt
 index e49be76..27498be 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt
@@ -3593,6 +3661,69 @@ index 0000000..db44728
 +    regexResultCache.put(key, result)
 +    return result
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/CompanionStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/CompanionStore.kt
+new file mode 100644
+index 0000000..6439adc
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/repository/CompanionStore.kt
+@@ -0,0 +1,57 @@
++package me.rerere.rikkahub.data.repository
++
++import android.content.Context
++import android.util.Log
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.serialization.builtins.ListSerializer
++import kotlinx.serialization.json.Json
++import me.rerere.rikkahub.data.model.Anniversary
++
++/**
++ * 情侣空间的存储（纪念日 / 日记 / 朋友圈都放这儿，各自一个 key）。
++ *
++ * 跟记忆库一样的理由：独立文件，不跟 Settings 混。
++ */
++class CompanionStore(context: Context) {
++    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++    private val json = Json {
++        ignoreUnknownKeys = true
++        encodeDefaults = true
++    }
++    private val anniversarySerializer = ListSerializer(Anniversary.serializer())
++
++    private val _anniversaries = MutableStateFlow(loadAnniversaries())
++    val anniversaries: StateFlow<List<Anniversary>> = _anniversaries
++
++    private fun loadAnniversaries(): List<Anniversary> {
++        val raw = prefs.getString(KEY_ANNIVERSARY, null) ?: return emptyList()
++        return runCatching { json.decodeFromString(anniversarySerializer, raw) }
++            .onFailure { Log.w(TAG, "load anniversaries failed", it) }
++            .getOrDefault(emptyList())
++    }
++
++    fun updateAnniversaries(fn: (List<Anniversary>) -> List<Anniversary>) {
++        val next = fn(_anniversaries.value)
++        _anniversaries.value = next
++        runCatching {
++            prefs.edit()
++                .putString(KEY_ANNIVERSARY, json.encodeToString(anniversarySerializer, next))
++                .apply()
++        }.onFailure { Log.w(TAG, "save anniversaries failed", it) }
++    }
++
++    init {
++        instance = this
++    }
++
++    companion object {
++        @Volatile
++        var instance: CompanionStore? = null
++            private set
++
++        private const val TAG = "CompanionStore"
++        private const val PREFS = "companion_store"
++        private const val KEY_ANNIVERSARY = "anniversaries_v1"
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt
 index d2f2753..4a1eeae 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt
@@ -3620,10 +3751,10 @@ index d2f2753..4a1eeae 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt
 new file mode 100644
-index 0000000..db0f2c5
+index 0000000..f9f4c51
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,71 @@
 +package me.rerere.rikkahub.data.repository
 +
 +import android.content.Context
@@ -3672,6 +3803,13 @@ index 0000000..db0f2c5
 +        persist(next)
 +    }
 +
++    /** 上次看的哪个库（"" = 全局）。跨进程记住。 */
++    fun loadActiveOwner(): String = prefs.getString(KEY_OWNER, "") ?: ""
++
++    fun saveActiveOwner(owner: String) {
++        prefs.edit().putString(KEY_OWNER, owner).apply()
++    }
++
 +    init {
 +        instance = this
 +    }
@@ -3685,6 +3823,7 @@ index 0000000..db0f2c5
 +        private const val TAG = "MemoryStore"
 +        private const val PREFS = "memory_store"
 +        private const val KEY = "memories_v1"
++        private const val KEY_OWNER = "active_owner"
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/ProactiveStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/ProactiveStore.kt
@@ -4934,16 +5073,17 @@ index 0000000..eda38db
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt b/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
-index cba723d..f312acc 100644
+index cba723d..62a5b72 100644
 --- a/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
-@@ -27,6 +27,21 @@ val appModule = module {
+@@ -27,6 +27,22 @@ val appModule = module {
          AppEventBus()
      }
  
 +    // 记忆库：独立存储，不跟 Settings 混在一起
 +    single { me.rerere.rikkahub.data.repository.MemoryStore(get()) }
 +    single { me.rerere.rikkahub.data.repository.ProactiveStore(get()) }
++    single { me.rerere.rikkahub.data.repository.CompanionStore(get()) }
 +
 +    // 主动消息执行器：App 里只有一个，设置页要能拿到它触发"试一次"
 +    single {
@@ -4959,7 +5099,7 @@ index cba723d..f312acc 100644
      single {
          LocalTools(get(), get(), get(), get())
      }
-@@ -80,6 +95,7 @@ val appModule = module {
+@@ -80,6 +96,7 @@ val appModule = module {
      single {
          ChatToolFactory(
              json = get(),
@@ -13135,12 +13275,83 @@ index 989e2dc..028f1a0 100644
                                  TextButton(
                                      onClick = { navController.navigate(Screen.Prompts) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
-index cdb0cea..72e8e0b 100644
+index cdb0cea..e547ac9 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
-@@ -128,6 +128,30 @@ private fun AssistantLocalToolContent(
+@@ -15,6 +15,11 @@ import androidx.compose.material3.Switch
+ import androidx.compose.material3.Text
+ import androidx.compose.material3.TopAppBarDefaults
+ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.material3.AlertDialog
++import kotlinx.coroutines.launch
+ import androidx.compose.runtime.getValue
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.input.nestedscroll.nestedScroll
+@@ -127,7 +132,89 @@ private fun AssistantLocalToolContent(
+             .imePadding(),
          verticalArrangement = Arrangement.spacedBy(12.dp)
      ) {
++        CardGroup(title = { Text("Shizuku") }) {
++            item(
++                headlineContent = { Text("状态") },
++                supportingContent = {
++                    val ctx = LocalContext.current
++                    var status by remember { mutableStateOf(shizukuStatusText()) }
++                    var testing by remember { mutableStateOf(false) }
++                    var testResult by remember { mutableStateOf<String?>(null) }
++                    val scope = rememberCoroutineScope()
++
++                    // 每次进入这一页刷新一次
++                    LaunchedEffect(Unit) { status = shizukuStatusText() }
++
++                    if (testing) {
++                        AlertDialog(
++                            onDismissRequest = { testing = false },
++                            title = { Text("试跑一条命令") },
++                            text = { Text(testResult ?: "正在执行 echo ok…") },
++                            confirmButton = {
++                                TextButton(onClick = { testing = false }) { Text("好") }
++                            },
++                        )
++                    }
++
++                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
++                        Text(status)
++                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                            TextButton(
++                                onClick = {
++                                    me.rerere.rikkahub.utils.ShizukuShell.requestPermission { ok ->
++                                        status = shizukuStatusText()
++                                        if (!ok) {
++                                            // 没装 Shizuku 的话把用户送过去
++                                            runCatching {
++                                                ctx.startActivity(
++                                                    ctx.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
++                                                )
++                                            }
++                                        }
++                                    }
++                                },
++                            ) { Text("请求授权") }
++
++                            TextButton(
++                                onClick = {
++                                    testing = true
++                                    testResult = null
++                                    scope.launch {
++                                        testResult = me.rerere.rikkahub.utils.ShizukuShell.exec("echo ok")
++                                    }
++                                },
++                            ) { Text("试跑一条") }
++                        }
++                    }
++                },
++            )
++        }
++
          CardGroup {
 +            item(
 +                headlineContent = { Text("记忆库工具") },
@@ -13169,6 +13380,23 @@ index cdb0cea..72e8e0b 100644
              item(
                  headlineContent = {
                      Text(stringResource(R.string.assistant_page_local_tools_javascript_engine_title))
+@@ -229,3 +316,16 @@ private fun AssistantLocalToolContent(
+         }
+     }
+ }
++
++/** Shizuku 现在是什么状态，一句话。 */
++private fun shizukuStatusText(): String {
++    val installed = runCatching {
++        me.rerere.rikkahub.utils.ShizukuShell.isBinderAvailable()
++    }.getOrDefault(false)
++    if (!installed) return "未连接：没装 Shizuku，或者它没在运行"
++    return if (me.rerere.rikkahub.utils.ShizukuShell.hasPermission()) {
++        "已授权，可以用"
++    } else {
++        "Shizuku 在跑，但还没授权给本应用"
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantPromptPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantPromptPage.kt
 index f9383da..a77a839 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantPromptPage.kt
@@ -16503,6 +16731,198 @@ index 0000000..d3fcbaa
 +        )
 +    }
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
+new file mode 100644
+index 0000000..eb0c0ca
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
+@@ -0,0 +1,186 @@
++package me.rerere.rikkahub.ui.pages.setting
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.LazyRow
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Scaffold
++import androidx.compose.material3.Text
++import androidx.compose.material3.TopAppBarDefaults
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.input.nestedscroll.nestedScroll
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.compose.material3.LargeFlexibleTopAppBar
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import me.rerere.rikkahub.data.datastore.getCurrentAssistant
++import me.rerere.rikkahub.data.repository.CompanionStore
++import me.rerere.rikkahub.ui.components.nav.BackButton
++import me.rerere.rikkahub.ui.theme.CustomColors
++import org.koin.androidx.compose.koinViewModel
++import org.koin.compose.koinInject
++
++/**
++ * 情侣空间：跟助手绑定，一个助手一个空间。
++ *
++ * 三块：纪念日 / 日记 / 朋友圈。这一版先做纪念日，另外两块留位。
++ */
++@Composable
++fun CompanionSpacePage(vm: SettingVM = koinViewModel()) {
++    val settings by vm.settings.collectAsStateWithLifecycle()
++    val store: CompanionStore = koinInject()
++    val all by store.anniversaries.collectAsStateWithLifecycle()
++
++    // 只显示当前助手的（没绑助手的算公共）
++    val selfId = settings.getCurrentAssistant().id.toString()
++    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == selfId }
++
++    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
++
++    Scaffold(
++        topBar = {
++            LargeFlexibleTopAppBar(
++                title = { Text("情侣空间") },
++                navigationIcon = { BackButton() },
++                scrollBehavior = scrollBehavior,
++                colors = CustomColors.topBarColors,
++            )
++        },
++        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
++        containerColor = CustomColors.topBarColors.containerColor,
++    ) { contentPadding ->
++        LazyColumn(
++            modifier = Modifier.fillMaxSize(),
++            contentPadding = contentPadding,
++            verticalArrangement = Arrangement.spacedBy(16.dp),
++        ) {
++            item {
++                SpaceHeader(assistantName = settings.getCurrentAssistant().name.ifBlank { "它" })
++            }
++
++            item {
++                SpaceEntryRow("💝", "纪念日", "${mine.size} 个日子", Color(0xFFFFE3EA), Color(0xFFFFB4C8))
++            }
++            item {
++                SpaceEntryRow("📔", "日记", "两个本子，一人一个", Color(0xFFE2EEFA), Color(0xFFB8D4F0))
++            }
++            item {
++                SpaceEntryRow("🌟", "朋友圈", "还没开始", Color(0xFFF0E6FA), Color(0xFFE0C8F0))
++            }
++
++            item {
++                Text(
++                    "纪念日",
++                    style = MaterialTheme.typography.titleMedium,
++                    fontWeight = FontWeight.Bold,
++                    modifier = Modifier.padding(horizontal = 24.dp),
++                )
++            }
++        }
++    }
++}
++
++@Composable
++private fun SpaceHeader(assistantName: String) {
++    Column(
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(horizontal = 16.dp)
++            .clip(RoundedCornerShape(24.dp))
++            .background(
++                Brush.verticalGradient(
++                    listOf(Color(0xFFFFF0F5), Color(0xFFFFE0EB))
++                )
++            )
++            .padding(vertical = 24.dp),
++        horizontalAlignment = Alignment.CenterHorizontally,
++    ) {
++        Text("💗", fontSize = 32.sp)
++        Spacer(Modifier.height(6.dp))
++        Text(
++            "和 $assistantName 的空间",
++            style = MaterialTheme.typography.titleMedium,
++            fontWeight = FontWeight.Bold,
++            color = Color(0xFF8A4A66),
++            textAlign = TextAlign.Center,
++        )
++        Spacer(Modifier.height(2.dp))
++        Text(
++            "只属于你们两个人的地方",
++            style = MaterialTheme.typography.bodySmall,
++            color = Color(0xFFB57F98),
++        )
++    }
++}
++
++@Composable
++private fun SpaceEntryRow(
++    emoji: String,
++    title: String,
++    subtitle: String,
++    light: Color,
++    dark: Color,
++) {
++    Row(
++        modifier = Modifier
++            .fillMaxWidth()
++            .padding(horizontal = 16.dp)
++            .clip(RoundedCornerShape(20.dp))
++            .background(Brush.horizontalGradient(listOf(light, dark)))
++            .clickable { }
++            .padding(horizontal = 18.dp, vertical = 18.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        // 左边一个圆形底的 emoji
++        Box(
++            modifier = Modifier
++                .size(46.dp)
++                .clip(CircleShape)
++                .background(Color.White.copy(alpha = 0.55f)),
++            contentAlignment = Alignment.Center,
++        ) {
++            Text(emoji, fontSize = 22.sp)
++        }
++
++        Spacer(Modifier.width(14.dp))
++
++        Column(modifier = Modifier.weight(1f)) {
++            Text(
++                title,
++                style = MaterialTheme.typography.titleMedium,
++                fontWeight = FontWeight.Bold,
++                color = Color(0xFF5A3A46),
++            )
++            Spacer(Modifier.height(2.dp))
++            Text(
++                subtitle,
++                style = MaterialTheme.typography.bodySmall,
++                color = Color(0xFF7A5A66),
++            )
++        }
++
++        Text("›", fontSize = 22.sp, color = Color(0xFF5A3A46).copy(alpha = 0.5f))
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingDecorPresetsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingDecorPresetsPage.kt
 new file mode 100644
 index 0000000..f711850
@@ -17408,10 +17828,10 @@ index 0000000..07a6520
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
 new file mode 100644
-index 0000000..7cebaf1
+index 0000000..d40a1d2
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
-@@ -0,0 +1,415 @@
+@@ -0,0 +1,429 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -17423,6 +17843,10 @@ index 0000000..7cebaf1
 +import androidx.compose.foundation.lazy.LazyColumn
 +import androidx.compose.material3.AlertDialog
 +import androidx.compose.material3.LargeFlexibleTopAppBar
++import androidx.compose.foundation.layout.Box
++import androidx.compose.material3.OutlinedButton
++import androidx.compose.material3.DropdownMenu
++import androidx.compose.material3.DropdownMenuItem
 +import androidx.compose.material3.MaterialTheme
 +import androidx.compose.material3.OutlinedTextField
 +import androidx.compose.material3.Scaffold
@@ -17461,8 +17885,13 @@ index 0000000..7cebaf1
 +    val memoryStore: me.rerere.rikkahub.data.repository.MemoryStore = org.koin.compose.koinInject()
 +    val allMemories by memoryStore.memories.collectAsStateWithLifecycle()
 +
-+    // 当前在看哪个库："" = 全局，否则是助手 id
-+    var activeOwner by remember { mutableStateOf("") }
++    // 当前在看哪个库："" = 全局，否则是助手 id。上次选过的会记住。
++    var activeOwner by remember { mutableStateOf(memoryStore.loadActiveOwner()) }
++
++    fun switchOwner(owner: String) {
++        activeOwner = owner
++        memoryStore.saveActiveOwner(owner)
++    }
 +    var query by remember { mutableStateOf("") }
 +
 +    val memories = allMemories.filter { it.assistantId == activeOwner }
@@ -17539,25 +17968,30 @@ index 0000000..7cebaf1
 +            verticalArrangement = Arrangement.spacedBy(16.dp),
 +        ) {
 +            item {
-+                // 库切换：全局 / 每个助手
-+                androidx.compose.foundation.lazy.LazyRow(
-+                    modifier = Modifier.fillMaxWidth(),
-+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-+                ) {
-+                    item {
-+                        androidx.compose.material3.FilterChip(
-+                            selected = activeOwner.isEmpty(),
-+                            onClick = { activeOwner = "" },
-+                            label = { Text("全局") },
-+                        )
++                // 库切换：下拉选，跟「颜色模式」一样；选过会记住
++                val options = listOf("" to "全局") +
++                    settings.assistants.map { it.id.toString() to it.name.ifBlank { "未命名" } }
++                var expanded by remember { mutableStateOf(false) }
++                val currentLabel = options.firstOrNull { it.first == activeOwner }?.second ?: "全局"
++
++                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
++                    androidx.compose.material3.OutlinedButton(
++                        onClick = { expanded = true },
++                        modifier = Modifier.fillMaxWidth(),
++                    ) {
++                        Text("库：$currentLabel  ▾", modifier = Modifier.weight(1f))
 +                    }
-+                    settings.assistants.forEach { a ->
-+                        item {
-+                            androidx.compose.material3.FilterChip(
-+                                selected = activeOwner == a.id.toString(),
-+                                onClick = { activeOwner = a.id.toString() },
-+                                label = { Text(a.name.ifBlank { "未命名" }) },
++                    androidx.compose.material3.DropdownMenu(
++                        expanded = expanded,
++                        onDismissRequest = { expanded = false },
++                    ) {
++                        options.forEach { (id, label) ->
++                            androidx.compose.material3.DropdownMenuItem(
++                                text = { Text(label) },
++                                onClick = {
++                                    switchOwner(id)
++                                    expanded = false
++                                },
 +                            )
 +                        }
 +                    }
@@ -17828,7 +18262,7 @@ index 0000000..7cebaf1
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-index bad86ed..4cc852c 100644
+index bad86ed..3f3c7bf 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 @@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
@@ -17847,12 +18281,18 @@ index bad86ed..4cc852c 100644
  import me.rerere.hugeicons.stroke.ServerStack01
  import me.rerere.hugeicons.stroke.Settings03
  import me.rerere.hugeicons.stroke.Share04
-@@ -195,6 +197,14 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
+@@ -195,6 +197,20 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                          supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
                          headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
                      )
 +                    // 提示词（模式注入 + 世界书）单独拎出来一个直达入口：
 +                    // 大部分人只用这一项，天天要进，没必要先点「扩展管理」再点一层
++                    item(
++                        onClick = { navController.navigate(Screen.SettingCompanionSpace) },
++                        leadingContent = { Icon(me.rerere.rikkahub.ui.components.ui.icons.HeartIcon, null) },
++                        headlineContent = { Text("情侣空间") },
++                        supportingContent = { Text("纪念日、日记、朋友圈——一个助手一个空间") },
++                    )
 +                    item(
 +                        onClick = { navController.navigate(Screen.Prompts) },
 +                        leadingContent = { Icon(HugeIcons.Book01, null) },
@@ -23189,6 +23629,50 @@ index cc84f61..737731d 100644
  // Set of Material typography styles to start with
  //val Typography = Typography(
  //    displayLargeEmphasized = base.displayLargeEmphasized.copy(
+diff --git a/app/src/main/java/me/rerere/rikkahub/utils/ScreenCapture.kt b/app/src/main/java/me/rerere/rikkahub/utils/ScreenCapture.kt
+new file mode 100644
+index 0000000..3629a33
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/utils/ScreenCapture.kt
+@@ -0,0 +1,38 @@
++package me.rerere.rikkahub.utils
++
++import android.util.Base64
++import android.util.Log
++import java.io.File
++
++/**
++ * 借 Shizuku 截一张当前屏幕。
++ *
++ * 有一点要记住：银行 / 支付 / 密码框那些界面带了 FLAG_SECURE，
++ * 截出来会是黑的——这是系统保护，不是坏了。
++ */
++object ScreenCapture {
++    private const val TAG = "ScreenCapture"
++
++    /**
++     * 截一张，返回 base64 的 data URL；失败返回 null。
++     *
++     * 用 `/data/local/tmp` 做中转：那个目录 shell 用户可写，App 也能借 Shizuku 读回来。
++     */
++    suspend fun captureToDataUrl(): String? {
++        val path = "/data/local/tmp/meteor_screen.png"
++        val shot = ShizukuShell.exec("screencap -p $path && echo CAPTURED", timeoutMs = 20_000)
++        if (!shot.contains("CAPTURED")) {
++            Log.w(TAG, "screencap failed: $shot")
++            return null
++        }
++        // 读成 base64 再传回来，避免权限问题
++        val b64 = ShizukuShell.exec("base64 -w 0 $path && echo __END__", timeoutMs = 20_000)
++        val data = b64.substringBefore("__END__").replace("\n", "").replace("\r", "").trim()
++        ShizukuShell.exec("rm -f $path")
++        if (data.isBlank() || data.startsWith("错误")) {
++            Log.w(TAG, "base64 failed")
++            return null
++        }
++        return "data:image/png;base64,$data"
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt b/app/src/main/java/me/rerere/rikkahub/utils/ShizukuShell.kt
 new file mode 100644
 index 0000000..37cee5e
