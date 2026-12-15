@@ -32,7 +32,7 @@ index 25c4d85..e9da368 100644
      implementation(libs.jmdns)
  
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 449f263..5b235d3 100644
+index 449f263..be519b6 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -3,6 +3,8 @@
@@ -84,7 +84,15 @@ index 449f263..5b235d3 100644
      <activity
        android:name=".RouteActivity"
        android:configChanges="keyboardHidden|orientation|screenSize"
-@@ -122,6 +143,14 @@
+@@ -118,10 +139,22 @@
+       android:name="com.yalantis.ucrop.UCropActivity"
+       android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
+ 
++    <receiver
++      android:name=".data.service.HeartbeatReceiver"
++      android:exported="false" />
++
+     <service
        android:name=".service.ChatGenerationForegroundService"
        android:exported="false"
        android:foregroundServiceType="dataSync" />
@@ -99,7 +107,7 @@ index 449f263..5b235d3 100644
      <service
        android:name=".service.WebServerService"
        android:exported="false"
-@@ -160,6 +189,14 @@
+@@ -160,6 +193,14 @@
          android:value="androidx.startup"
          tools:node="remove" />
      </provider>
@@ -4674,15 +4682,55 @@ index 0000000..32c574b
 +        private const val KEY = "setting_v1"
 +    }
 +}
-diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/HeartbeatReceiver.kt b/app/src/main/java/me/rerere/rikkahub/data/service/HeartbeatReceiver.kt
 new file mode 100644
-index 0000000..4b90443
+index 0000000..8ad3a85
 --- /dev/null
-+++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,462 @@
++++ b/app/src/main/java/me/rerere/rikkahub/data/service/HeartbeatReceiver.kt
+@@ -0,0 +1,31 @@
 +package me.rerere.rikkahub.data.service
 +
++import android.content.BroadcastReceiver
 +import android.content.Context
++import android.content.Intent
++import android.util.Log
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import org.koin.core.context.GlobalContext
++
++/**
++ * 「心跳」到点的闹钟。
++ *
++ * App 死了也能被 AlarmManager 叫起来 → 跑一轮 tick → 排下一次。
++ */
++class HeartbeatReceiver : BroadcastReceiver() {
++    override fun onReceive(context: Context, intent: Intent?) {
++        val pending = goAsync()
++        CoroutineScope(Dispatchers.IO).launch {
++            try {
++                val runner = GlobalContext.get().get<ProactiveMessageRunner>()
++                runner.onAlarmFired()
++            } catch (e: Exception) {
++                Log.w("HeartbeatReceiver", "onReceive failed", e)
++            } finally {
++                pending.finish()
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
+new file mode 100644
+index 0000000..9e770ac
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
+@@ -0,0 +1,501 @@
++package me.rerere.rikkahub.data.service
++
++import android.app.AlarmManager
++import android.app.PendingIntent
++import android.content.Context
++import android.content.Intent
 +import android.util.Log
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.Dispatchers
@@ -4787,19 +4835,50 @@ index 0000000..4b90443
 +        if (loopJob?.isActive == true) return
 +        loopJob = scope.launch {
 +            while (true) {
-+                val cfg = runCatching { currentSetting() }.getOrDefault(ProactiveMessageSetting())
-+                if (!cfg.enabled) {
-+                    delay(60_000L)
-+                    continue
-+                }
-+                val wait = randomDelayMinutes(cfg)
-+                delay(wait * 60_000L)
-+                runCatching { tick() }.onFailure {
-+                    Log.w(TAG, "tick failed", it)
-+                    _lastResult.value = "失败：${it.message}"
-+                }
++                runCatching {
++                    val cfg = currentSetting()
++                    if (cfg.enabled) {
++                        val next = readStamp(NEXT_ALARM_AT)
++                        if (next == 0L) {
++                            // 还没有排下一次 → 排
++                            scheduleNextAlarm(randomDelayMinutes(cfg))
++                        } else if (System.currentTimeMillis() >= next) {
++                            // 闹钟被系统吞了 → 兜底自己跑
++                            tick()
++                            scheduleNextAlarm(randomDelayMinutes(cfg))
++                        }
++                    }
++                }.onFailure { Log.w(TAG, "beat failed", it) }
++                delay(60_000L)
 +            }
 +        }
++    }
++
++    /** 排下一次心跳（AlarmManager，App 死了也能叫起来） */
++    fun scheduleNextAlarm(delayMinutes: Long) {
++        runCatching {
++            val next = System.currentTimeMillis() + delayMinutes * 60_000L
++            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
++            val pi = PendingIntent.getBroadcast(
++                context,
++                ALARM_REQUEST_CODE,
++                Intent(context, HeartbeatReceiver::class.java),
++                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
++            )
++            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi)
++            saveStamp(NEXT_ALARM_AT, next)
++        }
++    }
++
++    /** 闹钟响了：跑一轮，再排下一次 */
++    suspend fun onAlarmFired() {
++        val cfg = currentSetting()
++        if (!cfg.enabled) return
++        runCatching { tick() }.onFailure {
++            Log.w(TAG, "alarm tick failed", it)
++            _lastResult.value = "失败：${it.message}"
++        }
++        scheduleNextAlarm(randomDelayMinutes(cfg))
 +    }
 +
 +    fun stop() {
@@ -5099,6 +5178,9 @@ index 0000000..4b90443
 +            gapMinutes >= 60 -> "${gapMinutes / 60} 小时"
 +            else -> "$gapMinutes 分钟"
 +        }
++        val weekdayCn = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")[
++            java.time.LocalDate.now().dayOfWeek.value - 1
++        ]
 +        val sentAt = readStamp(SENT_AT)
 +        val sentText = if (sentAt > 0L) {
 +            val m = ((System.currentTimeMillis() - sentAt) / 60_000L).coerceAtLeast(0)
@@ -5112,7 +5194,7 @@ index 0000000..4b90443
 +        val logText = if (log.isBlank()) "" else "\n最近几次心跳：\n$log\n"
 +        return """
 +            [心跳]
-+            当前时间：$timeText（${java.time.LocalDate.now().dayOfWeek.name}）
++            当前时间：$timeText（$weekdayCn）
 +            距离上次聊天：$gapText
 +            $sentText
 +            $logText
@@ -5128,6 +5210,8 @@ index 0000000..4b90443
 +        private const val NOTIFICATION_ID = 30001
 +        const val PASS_STREAK = "pass_streak"
 +        private const val HEARTBEAT_LOG = "heartbeat_log"
++        private const val NEXT_ALARM_AT = "next_alarm_at"
++        private const val ALARM_REQUEST_CODE = 4242
 +
 +        val DECISION_PROMPT = """
 +            你正在扮演用户的伴侣/朋友，现在有机会主动给她发一条消息。
