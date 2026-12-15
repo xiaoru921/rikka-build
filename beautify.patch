@@ -4721,10 +4721,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..9a36d97
+index 0000000..59e3f77
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,528 @@
+@@ -0,0 +1,529 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -5249,7 +5249,8 @@ index 0000000..9a36d97
 +            - 不要提"定时""主动""根据数据"这类字眼
 +            - 不要复述上一轮说过的话
 +            - 不要输出任何解释、思考过程或格式标记
-+            - 你可以用工具（查记忆、联网等），但最后只输出要发的那一句话
++            - 醒来第一件事：先用工具翻一翻（比如 list_memories 看最近记了什么；需要的话可以搜索），再决定要不要发
++            - 最后只输出要发的那一句话（或 [PASS]）
 +        """.trimIndent()
 +    }
 +}
@@ -16260,7 +16261,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..c3864e1 100644
+index 6f7f137..0d8a2bf 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -16273,7 +16274,16 @@ index 6f7f137..c3864e1 100644
  import androidx.compose.foundation.layout.PaddingValues
  import androidx.compose.foundation.layout.Row
  import androidx.compose.foundation.layout.Spacer
-@@ -48,12 +51,14 @@ import androidx.compose.material3.FilledIconButton
+@@ -37,6 +40,8 @@ import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
+ import androidx.compose.foundation.lazy.LazyListItemInfo
+ import androidx.compose.foundation.lazy.LazyListState
+ import androidx.compose.foundation.lazy.LazyRow
+@@ -48,12 +53,14 @@ import androidx.compose.material3.FilledIconButton
  import androidx.compose.material3.HorizontalFloatingToolbar
  import androidx.compose.material3.Icon
  import androidx.compose.material3.IconButton
@@ -16288,7 +16298,7 @@ index 6f7f137..c3864e1 100644
  import androidx.compose.runtime.LaunchedEffect
  import androidx.compose.runtime.getValue
  import androidx.compose.runtime.mutableStateListOf
-@@ -65,6 +70,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
+@@ -65,6 +72,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
  import androidx.compose.runtime.setValue
  import androidx.compose.runtime.snapshotFlow
  import androidx.compose.ui.Alignment
@@ -16296,7 +16306,7 @@ index 6f7f137..c3864e1 100644
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.draw.clip
  import androidx.compose.foundation.gestures.scrollBy
-@@ -89,12 +95,16 @@ import kotlinx.coroutines.delay
+@@ -89,12 +97,16 @@ import kotlinx.coroutines.delay
  import kotlinx.coroutines.launch
  import me.rerere.ai.ui.UIMessage
  import me.rerere.rikkahub.R
@@ -16313,7 +16323,7 @@ index 6f7f137..c3864e1 100644
  import me.rerere.rikkahub.ui.components.ui.ErrorCardsDisplay
  import me.rerere.rikkahub.ui.components.ui.ListSelectableItem
  import me.rerere.rikkahub.ui.components.ui.RabbitLoadingIndicator
-@@ -123,10 +133,13 @@ fun ChatList(
+@@ -123,10 +135,13 @@ fun ChatList(
      onDismissError: (Uuid) -> Unit = {},
      onClearAllErrors: () -> Unit = {},
      onRegenerate: (UIMessage) -> Unit = {},
@@ -16327,7 +16337,7 @@ index 6f7f137..c3864e1 100644
      onClickSuggestion: (String) -> Unit = {},
      onTranslate: ((UIMessage, java.util.Locale) -> Unit)? = null,
      onClearTranslation: (UIMessage) -> Unit = {},
-@@ -165,10 +178,12 @@ fun ChatList(
+@@ -165,10 +180,12 @@ fun ChatList(
                  onDismissError = onDismissError,
                  onClearAllErrors = onClearAllErrors,
                  onRegenerate = onRegenerate,
@@ -16340,7 +16350,7 @@ index 6f7f137..c3864e1 100644
                  onClickSuggestion = onClickSuggestion,
                  onTranslate = onTranslate,
                  onClearTranslation = onClearTranslation,
-@@ -195,10 +210,12 @@ private fun ChatListNormal(
+@@ -195,10 +212,12 @@ private fun ChatListNormal(
      onDismissError: (Uuid) -> Unit,
      onClearAllErrors: () -> Unit,
      onRegenerate: (UIMessage) -> Unit,
@@ -16353,7 +16363,7 @@ index 6f7f137..c3864e1 100644
      onClickSuggestion: (String) -> Unit,
      onTranslate: ((UIMessage, java.util.Locale) -> Unit)?,
      onClearTranslation: (UIMessage) -> Unit,
-@@ -312,11 +329,45 @@ private fun ChatListNormal(
+@@ -312,11 +331,45 @@ private fun ChatListNormal(
                      .hazeSource(state = hazeState)
                      .padding(top = innerPadding.calculateTopPadding()),
              ) {
@@ -16399,7 +16409,7 @@ index 6f7f137..c3864e1 100644
                      ListSelectableItem(
                          key = node.id,
                          onSelectChange = {
-@@ -329,42 +380,61 @@ private fun ChatListNormal(
+@@ -329,42 +382,61 @@ private fun ChatListNormal(
                          selectedKeys = selectedItems,
                          enabled = selecting,
                      ) {
@@ -16497,7 +16507,7 @@ index 6f7f137..c3864e1 100644
                      }
                  }
              }
-@@ -603,6 +673,9 @@ private fun ChatListPreview(
+@@ -603,6 +675,9 @@ private fun ChatListPreview(
      onJumpToMessage: (Int) -> Unit
  ) {
      var searchQuery by remember { mutableStateOf("") }
@@ -16507,7 +16517,7 @@ index 6f7f137..c3864e1 100644
  
      // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
      val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-@@ -617,8 +690,9 @@ private fun ChatListPreview(
+@@ -617,8 +692,9 @@ private fun ChatListPreview(
      Column(
          modifier = Modifier
              .padding(top = innerPadding.calculateTopPadding())
@@ -16519,7 +16529,7 @@ index 6f7f137..c3864e1 100644
      ) {
          // 搜索框
          OutlinedTextField(
-@@ -673,9 +747,19 @@ private fun ChatListPreview(
+@@ -673,9 +749,19 @@ private fun ChatListPreview(
                          ),
                      horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                  ) {
@@ -16540,7 +16550,7 @@ index 6f7f137..c3864e1 100644
                      ) {
                          Row(
                              modifier = Modifier
-@@ -847,3 +931,78 @@ private fun BoxScope.MessageJumper(
+@@ -847,3 +933,81 @@ private fun BoxScope.MessageJumper(
          }
      }
  }
@@ -16576,7 +16586,10 @@ index 6f7f137..c3864e1 100644
 +            onDismissRequest = { showDetail = false },
 +            title = { Text("自动触发 · ${meta.kind.ifBlank { "系统" }}") },
 +            text = {
-+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                Column(
++                    modifier = Modifier.verticalScroll(rememberScrollState()),
++                    verticalArrangement = Arrangement.spacedBy(8.dp),
++                ) {
 +                    Text("时间：$timeText", style = MaterialTheme.typography.bodySmall)
 +                    if (meta.prompt.isNotBlank()) {
 +                        Text("发给 AI 的提示词", style = MaterialTheme.typography.labelMedium)
