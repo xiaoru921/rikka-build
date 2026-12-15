@@ -4241,10 +4241,10 @@ index 0000000..c75cd19
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
 new file mode 100644
-index 0000000..4b8e9a3
+index 0000000..26a020d
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,39 @@
 +package me.rerere.rikkahub.data.model
 +
 +import kotlinx.serialization.Serializable
@@ -4276,6 +4276,8 @@ index 0000000..4b8e9a3
 +    val credibility: Float = 0.5f,
 +    /** 来源：manual / ai_created */
 +    val source: String = "manual",
++    /** 状态：active（已收录）/ pending（待审核）/ rejected（拒绝） */
++    val status: String = "active",
 +    /** 画布上的位置；-1 表示还没摆过，会自动撒开 */
 +    val x: Float = -1f,
 +    val y: Float = -1f,
@@ -4545,10 +4547,10 @@ index d2f2753..d05781b 100644
          messageNodeDAO.insertAll(entities)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt
 new file mode 100644
-index 0000000..f9f4c51
+index 0000000..0bc2639
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,79 @@
 +package me.rerere.rikkahub.data.repository
 +
 +import android.content.Context
@@ -4597,6 +4599,13 @@ index 0000000..f9f4c51
 +        persist(next)
 +    }
 +
++    /** 整理记忆用哪个模型（空 = 跟聊天一样）。 */
++    fun loadOrganizeModelId(): String = prefs.getString(KEY_ORG_MODEL, "") ?: ""
++
++    fun saveOrganizeModelId(id: String) {
++        prefs.edit().putString(KEY_ORG_MODEL, id).apply()
++    }
++
 +    /** 上次看的哪个库（"" = 全局）。跨进程记住。 */
 +    fun loadActiveOwner(): String = prefs.getString(KEY_OWNER, "") ?: ""
 +
@@ -4618,6 +4627,7 @@ index 0000000..f9f4c51
 +        private const val PREFS = "memory_store"
 +        private const val KEY = "memories_v1"
 +        private const val KEY_OWNER = "active_owner"
++        private const val KEY_ORG_MODEL = "organize_model_id"
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/ProactiveStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/ProactiveStore.kt
@@ -4721,10 +4731,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..701f003
+index 0000000..65c4e40
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,623 @@
+@@ -0,0 +1,704 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -4911,6 +4921,85 @@ index 0000000..701f003
 +        (me.rerere.rikkahub.data.repository.ProactiveStore.instance
 +            ?.setting?.value ?: ProactiveMessageSetting()).normalized()
 +
++    /** 从最近聊天里提炼几条「待审核」的记忆卡片 */
++    suspend fun organizeMemories(): Int {
++        val settings = settingsStore.settingsFlow.first()
++        val cfg = currentSetting()
++        val assistant = cfg.assistantId
++            .takeIf { it.isNotBlank() }
++            ?.let { id -> settings.assistants.firstOrNull { it.id.toString() == id } }
++            ?: settings.getCurrentAssistant()
++        val orgId = me.rerere.rikkahub.data.repository.MemoryStore.instance?.loadOrganizeModelId().orEmpty()
++        val orgModel = orgId.takeIf { it.isNotBlank() }
++            ?.let { id -> runCatching { kotlin.uuid.Uuid.parse(id) }.getOrNull()?.let { settings.findModelById(it) } }
++        val model = orgModel
++            ?: settings.findModelById(assistant.chatModelId)
++            ?: settings.findModelById(settings.chatModelId)
++            ?: return 0
++        val providerSetting = model.findProvider(settings.providers) ?: return 0
++        val provider = providerManager.getProviderByType(providerSetting)
++        val conv = runCatching {
++            conversationRepository.getRecentConversations(assistant.id, limit = 1).firstOrNull()
++                ?.let { conversationRepository.getConversationById(it.id) }
++        }.getOrNull() ?: return 0
++        val text = conv.messageNodes.takeLast(40).mapNotNull { n ->
++            val m = n.currentMessage
++            val t = m.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
++            if (t.isBlank()) null else (if (m.role == MessageRole.USER) "她：" else "我：") + t
++        }.joinToString("\n")
++        if (text.isBlank()) return 0
++
++        val prompt = """
++            下面是最近聊天的一段。请从中挑出 1~4 条值得长期记住的「记忆卡片」。
++            每条用这样的格式，多条之间用 --- 分隔：
++
++            标题：一句话
++            内容：细节
++            标签：词1,词2,词3
++
++            没什么值得记的就只输出：无
++        """.trimIndent()
++        val out = runCatching {
++            provider.generateText(
++                providerSetting = providerSetting,
++                messages = listOf(
++                    UIMessage.system(prompt),
++                    UIMessage.user(text),
++                ),
++                params = TextGenerationParams(model = model),
++            ).message.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }
++        }.getOrNull() ?: return 0
++
++        val store = me.rerere.rikkahub.data.repository.MemoryStore.instance ?: return 0
++        var n = 0
++        out.split("---").forEach { block ->
++            var title = ""; var content = ""; var tags = ""
++            block.lines().forEach { raw ->
++                val line = raw.trim()
++                when {
++                    line.startsWith("标题：") || line.startsWith("标题:") -> title = line.substringAfter("：").substringAfter(":").trim()
++                    line.startsWith("内容：") || line.startsWith("内容:") -> content = line.substringAfter("：").substringAfter(":").trim()
++                    line.startsWith("标签：") || line.startsWith("标签:") -> tags = line.substringAfter("：").substringAfter(":").trim()
++                }
++            }
++            if (title.isNotBlank() && title != "无") {
++                store.update { list ->
++                    list + me.rerere.rikkahub.data.model.MemoryItem(
++                        id = java.util.UUID.randomUUID().toString(),
++                        assistantId = if (cfg.assistantId.isNotBlank()) cfg.assistantId else assistant.id.toString(),
++                        title = title,
++                        content = content,
++                        tags = tags,
++                        source = "ai_created",
++                        status = "pending",
++                    )
++                }
++                n++
++            }
++        }
++        return n
++    }
++
 +    /** 深夜做梦：翻记忆、写日记、记下想记住的事——但不找她 */
 +    private suspend fun dream(settings: Settings, cfg: ProactiveMessageSetting) {
 +        val assistant = cfg.assistantId
@@ -4946,6 +5035,8 @@ index 0000000..701f003
 +            Log.w(TAG, "dream generate failed", e)
 +            return
 +        }
++        // 梦完顺手整理一遍记忆 → 待审核
++        runCatching { organizeMemories() }
 +        appendDream()
 +    }
 +
@@ -9318,7 +9409,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..66765ed 100644
+index a18dd69..064cc33 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,17 @@ import androidx.compose.animation.fadeIn
@@ -9951,7 +10042,7 @@ index a18dd69..66765ed 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -319,14 +696,74 @@ private fun MessagePartsBlock(
+@@ -319,14 +696,75 @@ private fun MessagePartsBlock(
              is MessagePartBlock.ThinkingBlock -> {
                  if (block.steps.isNotEmpty()) {
                      val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
@@ -9994,7 +10085,9 @@ index a18dd69..66765ed 100644
 +                                if (reasonBorder != null) Modifier.border(reasonBorder, reasonShape) else Modifier
 +                            ),
                          steps = block.steps,
-                         collapsedAdaptiveWidth = isReasoningOnlyBlock,
+-                        collapsedAdaptiveWidth = isReasoningOnlyBlock,
++                        // 折叠态都按内容宽度收——不然一有工具步骤就整条撑满，长长一条
++                        collapsedAdaptiveWidth = true,
                          cardColors = CardDefaults.cardColors(
 -                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = settings.displaySetting.bubbleOpacity),
 +                            containerColor = reasoningContainer(settings.displaySetting),
@@ -10028,7 +10121,7 @@ index a18dd69..66765ed 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
-@@ -356,6 +793,8 @@ private fun MessagePartsBlock(
+@@ -356,6 +794,8 @@ private fun MessagePartsBlock(
                                  }
                              }
                          }
@@ -10037,7 +10130,7 @@ index a18dd69..66765ed 100644
                      }
                  }
              }
-@@ -365,52 +804,158 @@ private fun MessagePartsBlock(
+@@ -365,52 +805,158 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -10231,7 +10324,7 @@ index a18dd69..66765ed 100644
                                  }
                              }
                          }
-@@ -420,10 +965,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +966,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -21368,10 +21461,10 @@ index 0000000..07a6520
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
 new file mode 100644
-index 0000000..3ed0375
+index 0000000..5481734
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
-@@ -0,0 +1,434 @@
+@@ -0,0 +1,522 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -21399,6 +21492,9 @@ index 0000000..3ed0375
 +import androidx.compose.material3.TopAppBarDefaults
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.getValue
++import kotlinx.coroutines.launch
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
 +import androidx.compose.runtime.setValue
@@ -21436,7 +21532,13 @@ index 0000000..3ed0375
 +    }
 +    var query by remember { mutableStateOf("") }
 +
-+    val memories = allMemories.filter { it.assistantId == activeOwner }
++    val mine = allMemories.filter { it.assistantId == activeOwner }
++    val pendingList = mine.filter { it.status == "pending" }
++    val memories = mine.filter { it.status != "pending" && it.status != "rejected" }
++    val scope = rememberCoroutineScope()
++    val runner: me.rerere.rikkahub.data.service.ProactiveMessageRunner = org.koin.compose.koinInject()
++    var organizing by remember { mutableStateOf(false) }
++    var organizeNote by remember { mutableStateOf("") }
 +    var editing by remember { mutableStateOf<MemoryItem?>(null) }
 +    var creating by remember { mutableStateOf(false) }
 +
@@ -21495,6 +21597,18 @@ index 0000000..3ed0375
 +                title = { Text("记忆库") },
 +                navigationIcon = { BackButton() },
 +                actions = {
++                    TextButton(
++                        enabled = !organizing,
++                        onClick = {
++                            organizing = true
++                            organizeNote = ""
++                            scope.launch {
++                                val n = runCatching { runner.organizeMemories() }.getOrElse { 0 }
++                                organizing = false
++                                organizeNote = if (n > 0) "AI 整理了 $n 条，去下面待审核看看" else "AI 这次没挑出什么"
++                            }
++                        },
++                    ) { Text(if (organizing) "整理中…" else "AI 整理") }
 +                    TextButton(onClick = { creating = true }) { Text("新增") }
 +                },
 +                scrollBehavior = scrollBehavior,
@@ -21564,6 +21678,40 @@ index 0000000..3ed0375
 +            }
 +
 +            item {
++                val allModels = settings.providers.flatMap { p -> p.models.map { m -> p.name to m } }
++                var modelMenu by remember { mutableStateOf(false) }
++                var orgId by remember { mutableStateOf(memoryStore.loadOrganizeModelId()) }
++                val curName = allModels.firstOrNull { it.second.id.toString() == orgId }?.second?.displayName
++                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
++                    androidx.compose.material3.OutlinedButton(
++                        onClick = { modelMenu = true },
++                        modifier = Modifier.fillMaxWidth(),
++                    ) {
++                        Text("整理记忆用：" + (curName ?: "跟聊天一样") + "  ▾")
++                    }
++                    androidx.compose.material3.DropdownMenu(
++                        expanded = modelMenu,
++                        onDismissRequest = { modelMenu = false },
++                    ) {
++                        androidx.compose.material3.DropdownMenuItem(
++                            text = { Text("跟聊天一样") },
++                            onClick = { orgId = ""; memoryStore.saveOrganizeModelId(""); modelMenu = false },
++                        )
++                        allModels.forEach { (pname, m) ->
++                            androidx.compose.material3.DropdownMenuItem(
++                                text = { Text(m.displayName + " (" + pname + ")") },
++                                onClick = {
++                                    orgId = m.id.toString()
++                                    memoryStore.saveOrganizeModelId(orgId)
++                                    modelMenu = false
++                                },
++                            )
++                        }
++                    }
++                }
++            }
++
++            item {
 +                CardGroup(
 +                    modifier = Modifier.padding(horizontal = 8.dp),
 +                    title = { Text("注入规则") },
@@ -21614,6 +21762,39 @@ index 0000000..3ed0375
 +                            )
 +                        },
 +                    )
++                }
++            }
++
++            if (organizeNote.isNotBlank()) {
++                item {
++                    Text(
++                        organizeNote,
++                        style = MaterialTheme.typography.bodySmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                        modifier = Modifier.padding(horizontal = 16.dp),
++                    )
++                }
++            }
++
++            if (pendingList.isNotEmpty()) {
++                item {
++                    CardGroup(
++                        modifier = Modifier.padding(horizontal = 8.dp),
++                        title = { Text("待审核（${pendingList.size} 条）") },
++                    ) {
++                        pendingList.forEach { m ->
++                            item(
++                                headlineContent = { Text(m.title.ifBlank { "未命名" }) },
++                                supportingContent = { Text(m.content.take(80)) },
++                                trailingContent = {
++                                    Row {
++                                        TextButton(onClick = { save(m.copy(status = "active")) }) { Text("收录") }
++                                        TextButton(onClick = { delete(m) }) { Text("拒绝") }
++                                    }
++                                },
++                            )
++                        }
++                    }
 +                }
 +            }
 +
