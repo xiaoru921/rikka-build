@@ -32,7 +32,7 @@ index 25c4d85..e9da368 100644
      implementation(libs.jmdns)
  
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 449f263..4a5cff9 100644
+index 449f263..5b235d3 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -3,6 +3,8 @@
@@ -84,7 +84,22 @@ index 449f263..4a5cff9 100644
      <activity
        android:name=".RouteActivity"
        android:configChanges="keyboardHidden|orientation|screenSize"
-@@ -160,6 +181,14 @@
+@@ -122,6 +143,14 @@
+       android:name=".service.ChatGenerationForegroundService"
+       android:exported="false"
+       android:foregroundServiceType="dataSync" />
++    <service
++      android:name=".service.KeepAliveService"
++      android:exported="false"
++      android:foregroundServiceType="specialUse">
++      <property
++        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
++        android:value="keep chat app alive in background" />
++    </service>
+     <service
+       android:name=".service.WebServerService"
+       android:exported="false"
+@@ -160,6 +189,14 @@
          android:value="androidx.startup"
          tools:node="remove" />
      </provider>
@@ -100,7 +115,7 @@ index 449f263..4a5cff9 100644
  
  </manifest>
 diff --git a/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt b/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
-index 173c9d8..dd7b69c 100644
+index 173c9d8..f45cb22 100644
 --- a/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
 @@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
@@ -130,10 +145,17 @@ index 173c9d8..dd7b69c 100644
      override fun onCreate() {
          super.onCreate()
          // Restore files and settings before eager Koin singletons or workers can access them.
-@@ -74,6 +79,10 @@ class RikkaHubApp : Application() {
+@@ -74,6 +79,17 @@ class RikkaHubApp : Application() {
          }
          this.createNotificationChannel()
  
++        // 后台常驻：她开了就一直挂着（学 DSH Go）
++        runCatching {
++            if (me.rerere.rikkahub.service.KeepAliveService.isEnabled(this)) {
++                me.rerere.rikkahub.service.KeepAliveService.start(this)
++            }
++        }.onFailure { Log.w(TAG, "keep alive start failed", it) }
++
 +        // 主动消息：只在 App 活着的时候跑（协程循环，不用 WorkManager）
 +        runCatching { proactiveMessageRunner.start() }
 +            .onFailure { Log.w(TAG, "proactive start failed", it) }
@@ -141,7 +163,7 @@ index 173c9d8..dd7b69c 100644
          // set cursor window size to 32MB
          DatabaseUtil.setCursorWindowSize(32 * 1024 * 1024)
  
-@@ -207,6 +216,10 @@ class RikkaHubApp : Application() {
+@@ -207,6 +223,10 @@ class RikkaHubApp : Application() {
  
      private fun createNotificationChannel() {
          val notificationManager = NotificationManagerCompat.from(this)
@@ -4612,10 +4634,10 @@ index 0000000..32c574b
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..b846981
+index 0000000..22f0098
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,413 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -4913,6 +4935,9 @@ index 0000000..b846981
 +            val notice = when (kind) {
 +                "diary" -> "她刚写了一篇日记：《$noticeTitle》。\n\n$noticeBody"
 +                "moment" -> "她刚发了一条朋友圈：「$noticeBody」"
++                "anniversary" -> "她刚记了一个纪念日：《$noticeTitle》。$noticeBody"
++                "moment_like" -> "她给你那条朋友圈点了赞：「$noticeBody」"
++                "moment_comment" -> "她给你的朋友圈写了条评论：「$noticeBody」"
 +                else -> noticeBody
 +            }
 +            val systemPrompt = "她刚在你们的地方记了东西，系统把这件事告诉你。" +
@@ -4939,7 +4964,14 @@ index 0000000..b846981
 +                modelId = model.id,
 +            ).toMessageNode().copy(
 +                trigger = me.rerere.rikkahub.data.model.TriggerMeta(
-+                    kind = if (kind == "diary") "日记" else if (kind == "moment") "朋友圈" else "自动",
++                    kind = when (kind) {
++                        "diary" -> "日记"
++                        "moment" -> "朋友圈"
++                        "anniversary" -> "纪念日"
++                        "moment_like" -> "点赞"
++                        "moment_comment" -> "评论"
++                        else -> "自动"
++                    },
 +                    prompt = systemPrompt,
 +                    content = text,
 +                    at = System.currentTimeMillis(),
@@ -6243,6 +6275,138 @@ index 22abacc..d4fe3de 100644
                      parts = processedParts,
                  ),
                  selectIndex = node.messages.size
+diff --git a/app/src/main/java/me/rerere/rikkahub/service/KeepAliveService.kt b/app/src/main/java/me/rerere/rikkahub/service/KeepAliveService.kt
+new file mode 100644
+index 0000000..0ef25f5
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/service/KeepAliveService.kt
+@@ -0,0 +1,126 @@
++package me.rerere.rikkahub.service
++
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.app.Service
++import android.content.Context
++import android.content.Intent
++import android.content.pm.ServiceInfo
++import android.os.Build
++import android.os.IBinder
++import android.util.Log
++import androidx.core.app.NotificationCompat
++import androidx.core.app.ServiceCompat
++import androidx.core.content.ContextCompat
++import me.rerere.rikkahub.R
++import me.rerere.rikkahub.RouteActivity
++
++/**
++ * 常驻前台服务——学 DSH Go 的做法：
++ * 挂一条低优先级的常驻通知，让系统把整个进程当成「正在干活」，
++ * 切后台 / 锁屏 / 挂久了都不容易被清掉。
++ */
++class KeepAliveService : Service() {
++
++    override fun onBind(intent: Intent?): IBinder? = null
++
++    override fun onCreate() {
++        super.onCreate()
++        ensureChannel()
++    }
++
++    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++        try {
++            val notification = buildNotification()
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
++                ServiceCompat.startForeground(
++                    this,
++                    NOTIFICATION_ID,
++                    notification,
++                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
++                )
++            } else {
++                startForeground(NOTIFICATION_ID, notification)
++            }
++        } catch (e: Exception) {
++            Log.w(TAG, "startForeground failed", e)
++            stopSelf()
++            return START_NOT_STICKY
++        }
++        return START_STICKY
++    }
++
++    private fun ensureChannel() {
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
++        val nm = getSystemService(NotificationManager::class.java) ?: return
++        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
++        val channel = NotificationChannel(
++            CHANNEL_ID,
++            "后台常驻",
++            NotificationManager.IMPORTANCE_LOW,
++        ).apply {
++            setShowBadge(false)
++            enableVibration(false)
++            setSound(null, null)
++        }
++        nm.createNotificationChannel(channel)
++    }
++
++    private fun buildNotification(): android.app.Notification {
++        val intent = Intent(this, RouteActivity::class.java).apply {
++            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
++        }
++        val pending = PendingIntent.getActivity(
++            this,
++            0,
++            intent,
++            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
++        )
++        return NotificationCompat.Builder(this, CHANNEL_ID)
++            .setSmallIcon(R.drawable.ic_stat_rikkahub)
++            .setLargeIcon(
++                android.graphics.BitmapFactory.decodeResource(resources, R.drawable.ic_notification_large)
++            )
++            .setContentTitle(TITLE)
++            .setContentText("点一下回到聊天")
++            .setOngoing(true)
++            .setOnlyAlertOnce(true)
++            .setSilent(true)
++            .setCategory(NotificationCompat.CATEGORY_SERVICE)
++            .setPriority(NotificationCompat.PRIORITY_LOW)
++            .setContentIntent(pending)
++            .build()
++    }
++
++    companion object {
++        private const val TAG = "KeepAliveService"
++        const val NOTIFICATION_ID = 2003
++        const val CHANNEL_ID = "keep_alive"
++        const val PREF_KEY = "keep_alive_enabled"
++        private const val TITLE = "Meteor 在后台待命"
++
++        fun isEnabled(context: Context): Boolean =
++            context.getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE)
++                .getBoolean(PREF_KEY, false)
++
++        fun setEnabled(context: Context, enabled: Boolean) {
++            context.getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE)
++                .edit().putBoolean(PREF_KEY, enabled).apply()
++            if (enabled) start(context) else stop(context)
++        }
++
++        fun start(context: Context) {
++            runCatching {
++                ContextCompat.startForegroundService(
++                    context,
++                    Intent(context, KeepAliveService::class.java),
++                )
++            }.onFailure { Log.w(TAG, "start failed", it) }
++        }
++
++        fun stop(context: Context) {
++            runCatching { context.stopService(Intent(context, KeepAliveService::class.java)) }
++        }
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/WebServerService.kt b/app/src/main/java/me/rerere/rikkahub/service/WebServerService.kt
 index ef868eb..e6e89e3 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/WebServerService.kt
@@ -18055,16 +18219,18 @@ index 0000000..d3fcbaa
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt
 new file mode 100644
-index 0000000..13e5351
+index 0000000..fe8cf69
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,244 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.background
 +import androidx.compose.foundation.clickable
 +import androidx.compose.foundation.layout.*
 +import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
 +import androidx.compose.foundation.lazy.items
 +import androidx.compose.foundation.shape.RoundedCornerShape
 +import androidx.compose.material3.*
@@ -18081,6 +18247,7 @@ index 0000000..13e5351
 +import androidx.compose.ui.unit.dp
 +import androidx.compose.ui.unit.sp
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import kotlinx.coroutines.launch
 +import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 +import me.rerere.rikkahub.data.model.Anniversary
 +import me.rerere.rikkahub.data.model.AnniversaryType
@@ -18114,6 +18281,8 @@ index 0000000..13e5351
 +    val selfId = settings.getCurrentAssistant().id.toString()
 +    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == selfId }
 +    var editing by remember { mutableStateOf<Anniversary?>(null) }
++    val runner: me.rerere.rikkahub.data.service.ProactiveMessageRunner = koinInject()
++    val scope = rememberCoroutineScope()
 +
 +    Scaffold(
 +        topBar = {
@@ -18147,9 +18316,18 @@ index 0000000..13e5351
 +            store.updateAnniversaries { list -> list.filter { it.id != id } }
 +            editing = null
 +        }) { saved ->
++            val isNew = saved.id.isBlank()
 +            store.updateAnniversaries { list ->
-+                val item = if (saved.id.isBlank()) saved.copy(id = java.util.UUID.randomUUID().toString()) else saved
++                val item = if (isNew) saved.copy(id = java.util.UUID.randomUUID().toString()) else saved
 +                if (list.any { it.id == item.id }) list.map { if (it.id == item.id) item else it } else list + item
++            }
++            // 她记了纪念日：给 AI 递一句，让它回应
++            scope.launch {
++                runner.notifyCompanion(
++                    "anniversary",
++                    saved.title.ifBlank { "纪念日" },
++                    LocalDate.ofEpochDay(saved.epochDay).toString() + if (saved.note.isNotBlank()) " · " + saved.note else "",
++                )
 +            }
 +            editing = null
 +        }
@@ -18219,7 +18397,10 @@ index 0000000..13e5351
 +        onDismissRequest = onDismiss,
 +        title = { Text(if (initial.id.isBlank()) "新增纪念日" else "编辑纪念日") },
 +        text = {
-+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            Column(
++                modifier = Modifier.verticalScroll(rememberScrollState()),
++                verticalArrangement = Arrangement.spacedBy(8.dp),
++            ) {
 +                OutlinedTextField(title, { title = it }, label = { Text("名字") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
 +                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 +                    listOf("LOVE" to "💗", "BIRTHDAY" to "🎂", "TRAVEL" to "✈️", "OTHER" to "📌").forEach { (k, e) ->
@@ -18489,12 +18670,14 @@ index 0000000..40e92b5
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
 new file mode 100644
-index 0000000..72cd168
+index 0000000..2623980
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,254 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
 +import androidx.compose.foundation.background
 +import androidx.compose.foundation.clickable
 +import androidx.compose.foundation.layout.*
@@ -18732,7 +18915,10 @@ index 0000000..72cd168
 +        onDismissRequest = onDismiss,
 +        title = { Text(if (initial.id.isBlank()) "写日记" else "改日记") },
 +        text = {
-+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            Column(
++                modifier = Modifier.verticalScroll(rememberScrollState()),
++                verticalArrangement = Arrangement.spacedBy(8.dp),
++            ) {
 +                OutlinedTextField(title, { title = it }, label = { Text("标题") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
 +                OutlinedTextField(content, { content = it }, label = { Text("正文") }, modifier = Modifier.fillMaxWidth(), minLines = 6)
 +                OutlinedTextField(weather, { weather = it }, label = { Text("天气（可空）") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -18744,15 +18930,17 @@ index 0000000..72cd168
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
 new file mode 100644
-index 0000000..3ca8a13
+index 0000000..77cc40a
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
-@@ -0,0 +1,345 @@
+@@ -0,0 +1,358 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import android.net.Uri
 +import androidx.activity.compose.rememberLauncherForActivityResult
 +import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
 +import androidx.compose.foundation.background
 +import androidx.compose.foundation.clickable
 +import androidx.compose.foundation.layout.*
@@ -18898,6 +19086,9 @@ index 0000000..3ca8a13
 +                )
 +            }
 +            commentTarget = null
++            scope.launch {
++                runner.notifyCompanion("moment_comment", "", text.take(60))
++            }
 +        }
 +    }
 +
@@ -19007,6 +19198,11 @@ index 0000000..3ca8a13
 +                                        } else it
 +                                    }
 +                                }
++                                if (!has) {
++                                    scope.launch {
++                                        runner.notifyCompanion("moment_like", "", m.text.take(40))
++                                    }
++                                }
 +                            },
 +                            style = MaterialTheme.typography.labelSmall,
 +                            color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -19051,7 +19247,10 @@ index 0000000..3ca8a13
 +        onDismissRequest = onDismiss,
 +        title = { Text("发朋友圈") },
 +        text = {
-+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            Column(
++                modifier = Modifier.verticalScroll(rememberScrollState()),
++                verticalArrangement = Arrangement.spacedBy(8.dp),
++            ) {
 +                OutlinedTextField(text, { text = it }, label = { Text("在想什么…") }, minLines = 4, modifier = Modifier.fillMaxWidth())
 +                if (images.isNotEmpty()) {
 +                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -19998,10 +20197,10 @@ index 0000000..07a6520
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
 new file mode 100644
-index 0000000..d40a1d2
+index 0000000..3ed0375
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
-@@ -0,0 +1,429 @@
+@@ -0,0 +1,434 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -20011,6 +20210,8 @@ index 0000000..d40a1d2
 +import androidx.compose.foundation.layout.fillMaxWidth
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
 +import androidx.compose.material3.AlertDialog
 +import androidx.compose.material3.LargeFlexibleTopAppBar
 +import androidx.compose.foundation.layout.Box
@@ -20361,7 +20562,10 @@ index 0000000..d40a1d2
 +        onDismissRequest = onDismiss,
 +        title = { Text(if (initial.title.isBlank()) "新增记忆" else "编辑记忆") },
 +        text = {
-+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++            Column(
++                modifier = Modifier.verticalScroll(rememberScrollState()),
++                verticalArrangement = Arrangement.spacedBy(8.dp),
++            ) {
 +                OutlinedTextField(
 +                    value = title,
 +                    onValueChange = { title = it },
@@ -21904,10 +22108,10 @@ index 0000000..0c415de
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
-index 46829be..e52568f 100644
+index 46829be..9c9b758 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
-@@ -104,6 +104,71 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
+@@ -104,6 +104,89 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                              )
                          },
                      )
@@ -21953,6 +22157,24 @@ index 46829be..e52568f 100644
 +                                }
 +                                ignoring = pm.isIgnoringBatteryOptimizations(ctx.packageName)
 +                            }) { Text(if (ignoring) "已放行" else "去设置") }
++                        },
++                    )
++                    item(
++                        headlineContent = { Text("后台常驻通知") },
++                        supportingContent = { Text("在通知栏挂一条常驻通知，让系统把 Meteor 当正在干活——切后台、锁屏不容易断（学 DSH Go）") },
++                        trailingContent = {
++                            val ctx = androidx.compose.ui.platform.LocalContext.current
++                            val on = rememberSharedPreferenceBoolean(
++                                me.rerere.rikkahub.service.KeepAliveService.PREF_KEY,
++                                false,
++                            )
++                            Switch(
++                                checked = on.value,
++                                onCheckedChange = { v ->
++                                    on.value = v
++                                    me.rerere.rikkahub.service.KeepAliveService.setEnabled(ctx, v)
++                                },
++                            )
 +                        },
 +                    )
 +                    item(
