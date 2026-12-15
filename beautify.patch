@@ -14855,7 +14855,7 @@ index f9383da..a77a839 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt
 new file mode 100644
-index 0000000..0ddf918
+index 0000000..533e9b6
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt
 @@ -0,0 +1,320 @@
@@ -15005,14 +15005,14 @@ index 0000000..0ddf918
 +                            color = Color(0xFFFF6B6B),
 +                            onClick = { vm.hangupCall() },
 +                        ) {
-+                            Icon(Cancel01, null, tint = Color.White, modifier = Modifier.size(30.dp))
++                            Icon(HugeIcons.Cancel01, null, tint = Color.White, modifier = Modifier.size(30.dp))
 +                        }
 +                        if (state.phase == CallPhase.Incoming) {
 +                            CircleButton(
 +                                color = Color(0xFF4CD07D),
 +                                onClick = { vm.acceptCall() },
 +                            ) {
-+                                Icon(Mic01, null, tint = Color.White, modifier = Modifier.size(28.dp))
++                                Icon(HugeIcons.Mic01, null, tint = Color.White, modifier = Modifier.size(28.dp))
 +                            }
 +                        }
 +                    }
@@ -15113,17 +15113,17 @@ index 0000000..0ddf918
 +                    vm.setCallMode(if (state.mode == CallMode.VOICE) CallMode.TEXT else CallMode.VOICE)
 +                }) {
 +                    if (state.mode == CallMode.VOICE) {
-+                        Icon(Mic01, null, tint = Color(0xFF6E8298), modifier = Modifier.size(26.dp))
++                        Icon(HugeIcons.Mic01, null, tint = Color(0xFF6E8298), modifier = Modifier.size(26.dp))
 +                    } else {
 +                        Text("⌨", fontSize = 22.sp, color = Color(0xFF6E8298))
 +                    }
 +                }
 +                CircleButton(color = Color(0xFFFF6B6B), onClick = { vm.hangupCall() }) {
-+                    Icon(Cancel01, null, tint = Color.White, modifier = Modifier.size(34.dp))
++                    Icon(HugeIcons.Cancel01, null, tint = Color.White, modifier = Modifier.size(34.dp))
 +                }
 +                CircleButton(color = Color.White, onClick = { vm.toggleCallMute() }) {
 +                    Icon(
-+                        Mic01, null,
++                        HugeIcons.Mic01, null,
 +                        tint = if (state.muted) Color(0xFFFF6B6B) else Color(0xFF6E8298),
 +                        modifier = Modifier.size(26.dp),
 +                    )
@@ -16254,7 +16254,7 @@ index 6f7f137..c3864e1 100644
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-index 5460f45..e8ee7a8 100644
+index 5460f45..32baf4d 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 @@ -2,9 +2,11 @@ package me.rerere.rikkahub.ui.pages.chat
@@ -16408,7 +16408,7 @@ index 5460f45..e8ee7a8 100644
      val attachmentPickerActions = rememberChatAttachmentPickerActions(
          inputState = inputState,
          setting = setting,
-@@ -307,218 +339,268 @@ private fun ChatPageContent(
+@@ -307,218 +339,269 @@ private fun ChatPageContent(
  
      TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
  
@@ -16428,6 +16428,7 @@ index 5460f45..e8ee7a8 100644
 +            onClickMenu = {
 +                previewMode = !previewMode
 +            },
++            onCall = { vm.dialCall() },
 +            onUpdateTitle = {
 +                vm.updateTitle(it)
 +            }
@@ -16860,7 +16861,7 @@ index 5460f45..e8ee7a8 100644
              )
          }
  
-@@ -531,10 +613,15 @@ private fun ChatPageContent(
+@@ -531,10 +614,15 @@ private fun ChatPageContent(
                  vm = vm,
                  attachmentPickerActions = attachmentPickerActions,
                  onStartVoiceMode = onStartVoiceMode,
@@ -16877,7 +16878,7 @@ index 5460f45..e8ee7a8 100644
  }
  
  @Composable
-@@ -546,6 +633,9 @@ private fun ChatFilesPickerSheet(
+@@ -546,6 +634,9 @@ private fun ChatFilesPickerSheet(
      vm: ChatVM,
      attachmentPickerActions: ChatAttachmentPickerActions,
      onStartVoiceMode: () -> Unit,
@@ -16887,7 +16888,7 @@ index 5460f45..e8ee7a8 100644
      onDismiss: () -> Unit,
  ) {
      val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-@@ -593,6 +683,8 @@ private fun ChatFilesPickerSheet(
+@@ -593,6 +684,8 @@ private fun ChatFilesPickerSheet(
                  vm.updateConversation(it)
                  vm.saveConversationAsync()
              },
@@ -16896,7 +16897,7 @@ index 5460f45..e8ee7a8 100644
              showInjectionSheet = showInjectionSheet,
              onShowInjectionSheetChange = { showInjectionSheet = it },
              showCompressDialog = showCompressDialog,
-@@ -622,6 +714,7 @@ private fun ChatFilesPickerSheet(
+@@ -622,11 +715,13 @@ private fun ChatFilesPickerSheet(
  private fun TopBar(
      settings: Settings,
      conversation: Conversation,
@@ -16904,7 +16905,13 @@ index 5460f45..e8ee7a8 100644
      drawerState: DrawerState,
      bigScreen: Boolean,
      previewMode: Boolean,
-@@ -636,6 +729,16 @@ private fun TopBar(
+     onClickMenu: () -> Unit,
+     onNewChat: () -> Unit,
++    onCall: () -> Unit,
+     onUpdateTitle: (String) -> Unit
+ ) {
+     val scope = rememberCoroutineScope()
+@@ -636,6 +731,16 @@ private fun TopBar(
      }
  
      TopAppBar(
@@ -16921,7 +16928,7 @@ index 5460f45..e8ee7a8 100644
          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
          navigationIcon = {
              if (!bigScreen) {
-@@ -660,6 +763,8 @@ private fun TopBar(
+@@ -660,6 +765,8 @@ private fun TopBar(
                  },
                  color = Color.Transparent,
              ) {
@@ -16930,7 +16937,7 @@ index 5460f45..e8ee7a8 100644
                  Column {
                      val assistant = settings.getCurrentAssistant()
                      val model = settings.getCurrentChatModel()
-@@ -667,7 +772,7 @@ private fun TopBar(
+@@ -667,7 +774,7 @@ private fun TopBar(
                      Text(
                          text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                          maxLines = 1,
@@ -16939,7 +16946,7 @@ index 5460f45..e8ee7a8 100644
                          overflow = TextOverflow.Ellipsis,
                      )
                      if (model != null && provider != null) {
-@@ -676,15 +781,20 @@ private fun TopBar(
+@@ -676,15 +783,20 @@ private fun TopBar(
                              overflow = TextOverflow.Ellipsis,
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
@@ -16955,7 +16962,7 @@ index 5460f45..e8ee7a8 100644
          actions = {
 +            // 打电话：点一下弹半屏来电/去电窗
 +            IconButton(
-+                onClick = { vm.dialCall() }
++                onClick = { onCall() }
 +            ) {
 +                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_phone_call), "打电话")
 +            }
