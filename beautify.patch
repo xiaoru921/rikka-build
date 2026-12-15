@@ -4721,10 +4721,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..59e3f77
+index 0000000..909c516
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,529 @@
+@@ -0,0 +1,530 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -5002,8 +5002,8 @@ index 0000000..59e3f77
 +            return null
 +        }
 +
-+        val text = finalMessages
-+            .lastOrNull { it.role == MessageRole.ASSISTANT }
++        val lastAssistant = finalMessages.lastOrNull { it.role == MessageRole.ASSISTANT }
++        val text = lastAssistant
 +            ?.parts
 +            ?.filterIsInstance<UIMessagePart.Text>()
 +            ?.joinToString("") { it.text }
@@ -5022,7 +5022,8 @@ index 0000000..59e3f77
 +        // 6) 写进会话（只追加，不覆盖）
 +        val newNode = UIMessage(
 +            role = MessageRole.ASSISTANT,
-+            parts = listOf(UIMessagePart.Text(text)),
++            // 把这一轮的工具调用也一起存下来（不然界面上看不到「调用工具」那几行）
++            parts = lastAssistant?.parts ?: listOf(UIMessagePart.Text(text)),
 +            // 填上模型：聊天页靠这个反查 model，没有它就不画头像和名字
 +            modelId = model.id,
 +        ).toMessageNode().copy(
