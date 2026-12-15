@@ -2393,10 +2393,10 @@ index 0000000..d5f6c96
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
 new file mode 100644
-index 0000000..eaa0d08
+index 0000000..74d0a09
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,105 @@
 +package me.rerere.rikkahub.data.ai.transformers
 +
 +import me.rerere.ai.core.MessageRole
@@ -2434,7 +2434,12 @@ index 0000000..eaa0d08
 +            .filterIsInstance<UIMessagePart.Text>()
 +            .joinToString(" ") { it.text }
 +
-+        val picked = pick(all, userText, ctx.settings.memoryInjectLimit, ctx.settings.memoryStrictKeyword)
++        val keywordPicked = pick(all, userText, ctx.settings.memoryInjectLimit, ctx.settings.memoryStrictKeyword)
++        // 向量召回：换一种说法也能认出来（没有嵌入模型时返回空）
++        val vectorPicked = runCatching {
++            me.rerere.rikkahub.data.repository.MemoryVector.search(userText, all, ctx.settings)
++        }.getOrDefault(emptyList())
++        val picked = (keywordPicked + vectorPicked).distinctBy { it.id }
 +        if (picked.isEmpty()) return messages
 +
 +        val block = buildString {
@@ -4278,10 +4283,10 @@ index 0000000..c75cd19
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
 new file mode 100644
-index 0000000..26a020d
+index 0000000..d48509d
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,41 @@
 +package me.rerere.rikkahub.data.model
 +
 +import kotlinx.serialization.Serializable
@@ -4320,6 +4325,8 @@ index 0000000..26a020d
 +    val y: Float = -1f,
 +    val createdAt: Long = System.currentTimeMillis(),
 +    val updatedAt: Long = System.currentTimeMillis(),
++    /** 向量召回用：把这条记忆算成的向量（空 = 还没算） */
++    val vector: List<Float> = emptyList(),
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/RegexCache.kt b/app/src/main/java/me/rerere/rikkahub/data/model/RegexCache.kt
 new file mode 100644
@@ -4672,6 +4679,74 @@ index 0000000..94f4224
 +        private const val KEY = "memories_v1"
 +        private const val KEY_OWNER = "active_owner"
 +        private const val KEY_ORG_MODEL = "organize_model_id"
++    }
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryVector.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryVector.kt
+new file mode 100644
+index 0000000..6db447d
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryVector.kt
+@@ -0,0 +1,62 @@
++package me.rerere.rikkahub.data.repository
++
++import me.rerere.ai.provider.EmbeddingGenerationParams
++import me.rerere.ai.provider.ModelType
++import me.rerere.ai.provider.ProviderManager
++import me.rerere.rikkahub.data.datastore.Settings
++import me.rerere.rikkahub.data.model.MemoryItem
++import kotlin.math.sqrt
++
++/**
++ * 记忆的向量召回：找设置里第一个「嵌入」模型，把记忆和这句话都算成向量，
++ * 余弦相似度过线的带出来。
++ */
++object MemoryVector {
++    private fun cosine(a: List<Float>, b: List<Float>): Float {
++        val n = minOf(a.size, b.size)
++        var dot = 0f; var na = 0f; var nb = 0f
++        for (i in 0 until n) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
++        return if (na == 0f || nb == 0f) 0f else dot / (sqrt(na) * sqrt(nb))
++    }
++
++    suspend fun search(
++        userText: String,
++        memories: List<MemoryItem>,
++        settings: Settings,
++        topK: Int = 3,
++        threshold: Float = 0.45f,
++    ): List<MemoryItem> {
++        val pair = settings.providers.firstNotNullOfOrNull { p ->
++            p.models.firstOrNull { it.type == ModelType.EMBEDDING }?.let { p to it }
++        } ?: return emptyList()
++        val (ps, model) = pair
++        val pm = org.koin.core.context.GlobalContext.get().get<ProviderManager>()
++        val provider = pm.getProviderByType(ps)
++
++        // 还没算过向量的 → 批量算一遍并存回去
++        val missing = memories.filter { it.vector.isEmpty() }
++        if (missing.isNotEmpty()) {
++            val texts = missing.map { (it.title + " " + it.tags + " " + it.content).trim() }
++            val r = runCatching {
++                provider.generateEmbedding(ps, EmbeddingGenerationParams(model = model, input = texts))
++            }.getOrNull()
++            if (r != null && r.embeddings.size == missing.size) {
++                val map = missing.indices.associate { missing[it].id to r.embeddings[it] }
++                MemoryStore.instance?.update { list ->
++                    list.map { m -> map[m.id]?.let { m.copy(vector = it) } ?: m }
++                }
++            }
++        }
++
++        val q = runCatching {
++            provider.generateEmbedding(ps, EmbeddingGenerationParams(model = model, input = listOf(userText)))
++        }.getOrNull()?.embeddings?.firstOrNull() ?: return emptyList()
++
++        return memories.filter { it.vector.isNotEmpty() }
++            .map { it to cosine(q, it.vector) }
++            .filter { it.second >= threshold }
++            .sortedByDescending { it.second }
++            .take(topK)
++            .map { it.first }
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/ProactiveStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/ProactiveStore.kt
@@ -11359,7 +11434,7 @@ index 11460d8..950c370 100644
                  style = reasoningTextStyle,
                  modifier = Modifier.fillMaxSize(),
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageTools.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageTools.kt
-index 363e607..a95f5f4 100644
+index 363e607..53f3530 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageTools.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageTools.kt
 @@ -65,6 +65,7 @@ private const val ASK_USER_TOOL_NAME = "ask_user"
@@ -11370,6 +11445,15 @@ index 363e607..a95f5f4 100644
          icon = {
              if (loading) {
                  DotLoading(size = 10.dp)
+@@ -123,7 +124,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
+ 
+     var showResult by remember { mutableStateOf(false) }
+     var showDenyDialog by remember { mutableStateOf(false) }
+-    var expanded by remember { mutableStateOf(true) }
++    var expanded by remember { mutableStateOf(false) }
+     val isPending = tool.isPending
+     val isDenied = tool.approvalState is ToolApprovalState.Denied
+     val images = tool.output.filterIsInstance<UIMessagePart.Image>()
 @@ -132,6 +133,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
      val hasExtraContent = renderer.hasSummary(context) || isDenied || images.isNotEmpty()
  
@@ -11378,8 +11462,12 @@ index 363e607..a95f5f4 100644
          expanded = expanded,
          onExpandedChange = { expanded = it },
          icon = {
-@@ -288,6 +290,7 @@ private fun ChainOfThoughtScope.AskUserToolStep(
-     var expanded by remember { mutableStateOf(true) }
+@@ -285,9 +287,10 @@ private fun ChainOfThoughtScope.AskUserToolStep(
+ 
+     val firstQuestion = questions.firstOrNull()?.question ?: "..."
+ 
+-    var expanded by remember { mutableStateOf(true) }
++    var expanded by remember { mutableStateOf(false) }
  
      ControlledChainOfThoughtStep(
 +        collapsedAdaptiveWidth = true,
