@@ -4721,10 +4721,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..bfccf20
+index 0000000..9a36d97
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,510 @@
+@@ -0,0 +1,528 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -4819,6 +4819,8 @@ index 0000000..bfccf20
 +    private val conversationRepository: ConversationRepository,
 +    private val providerManager: ProviderManager,
 +    private val chatService: ChatService,
++    private val generationLoop: me.rerere.rikkahub.data.ai.GenerationLoop,
++    private val chatToolFactory: me.rerere.rikkahub.data.ai.tools.ChatToolFactory,
 +) {
 +    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 +    private var loopJob: Job? = null
@@ -4972,25 +4974,41 @@ index 0000000..bfccf20
 +                " 次了。这一轮必须发一条真实的消息，不要回 [PASS]。"
 +        }
 +
-+        val result = runCatching {
-+            provider.generateText(
-+                providerSetting = providerSetting,
++        // 醒来时能调工具（记忆、搜索、MCP……）——交给常用的那条生成循环
++        val tools = runCatching {
++            chatToolFactory.createTools(settings = settings, assistant = assistant, model = model)
++        }.getOrDefault(emptyList())
++
++        var finalMessages: List<UIMessage> = emptyList()
++        try {
++            generationLoop.generateText(
++                settings = settings,
++                model = model,
 +                messages = history + listOf(
 +                    UIMessage.system(systemPrompt),
 +                    UIMessage.user(prompt),
 +                ),
-+                params = TextGenerationParams(model = model),
-+            )
-+        }.getOrElse {
-+            Log.w(TAG, "generate failed", it)
-+            _lastResult.value = "生成失败：${it.message}"
++                assistant = assistant,
++                tools = tools,
++                maxSteps = 6,
++            ).collect { chunk ->
++                if (chunk is me.rerere.rikkahub.data.ai.GenerationChunk.Messages) {
++                    finalMessages = chunk.messages
++                }
++            }
++        } catch (e: Exception) {
++            Log.w(TAG, "generate failed", e)
++            _lastResult.value = "生成失败：${e.message}"
 +            return null
 +        }
 +
-+        val text = result.message.parts
-+            .filterIsInstance<UIMessagePart.Text>()
-+            .joinToString("") { it.text }
-+            .trim()
++        val text = finalMessages
++            .lastOrNull { it.role == MessageRole.ASSISTANT }
++            ?.parts
++            ?.filterIsInstance<UIMessagePart.Text>()
++            ?.joinToString("") { it.text }
++            ?.trim()
++            .orEmpty()
 +
 +        // 5) 它不想说
 +        if (text.isBlank() || text.contains(ProactiveMessageSetting.MARK_PASS)) {
@@ -5231,7 +5249,7 @@ index 0000000..bfccf20
 +            - 不要提"定时""主动""根据数据"这类字眼
 +            - 不要复述上一轮说过的话
 +            - 不要输出任何解释、思考过程或格式标记
-+            - 不要调用工具
++            - 你可以用工具（查记忆、联网等），但最后只输出要发的那一句话
 +        """.trimIndent()
 +    }
 +}
@@ -6099,10 +6117,10 @@ index 0000000..eda38db
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt b/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
-index cba723d..fd1eba5 100644
+index cba723d..39fde93 100644
 --- a/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
-@@ -27,6 +27,22 @@ val appModule = module {
+@@ -27,6 +27,24 @@ val appModule = module {
          AppEventBus()
      }
  
@@ -6119,13 +6137,15 @@ index cba723d..fd1eba5 100644
 +            conversationRepository = get(),
 +            providerManager = get(),
 +            chatService = get(),
++            generationLoop = get(),
++            chatToolFactory = get(),
 +        )
 +    }
 +
      single {
          LocalTools(get(), get(), get(), get())
      }
-@@ -79,7 +95,9 @@ val appModule = module {
+@@ -79,7 +97,9 @@ val appModule = module {
  
      single {
          ChatToolFactory(
