@@ -1988,10 +1988,10 @@ index 0000000..641dd19
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt
 new file mode 100644
-index 0000000..236b99a
+index 0000000..18a44f0
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,181 @@
 +package me.rerere.rikkahub.data.ai.tools
 +
 +import kotlinx.serialization.json.Json
@@ -2070,6 +2070,8 @@ index 0000000..236b99a
 +                importance = importance.coerceIn(0f, 1f),
 +                credibility = 0.5f,
 +                source = "ai_created",
++                // 书签：AI 先记下，先进「待审核」；你收录之后才变成正式记忆、参与注入
++                status = "pending",
 +            )
 +
 +            me.rerere.rikkahub.data.repository.MemoryStore.instance?.update { it + item }
@@ -2391,10 +2393,10 @@ index 0000000..d5f6c96
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
 new file mode 100644
-index 0000000..e5deded
+index 0000000..eaa0d08
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,100 @@
 +package me.rerere.rikkahub.data.ai.transformers
 +
 +import me.rerere.ai.core.MessageRole
@@ -2420,7 +2422,8 @@ index 0000000..e5deded
 +        // 只取「全局」和「这个助手自己的」两类
 +        val selfId = ctx.assistant.id.toString()
 +        val all = me.rerere.rikkahub.data.repository.MemoryStore.instance?.memories?.value.orEmpty().filter {
-+            it.assistantId.isEmpty() || it.assistantId == selfId
++            (it.assistantId.isEmpty() || it.assistantId == selfId) &&
++                it.status != "pending" && it.status != "rejected"
 +        }
 +        if (all.isEmpty()) return messages
 +
@@ -2522,6 +2525,40 @@ index 5289dd9..477c896 100644
                          }
  
                          else -> part
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/SummaryTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/SummaryTransformer.kt
+new file mode 100644
+index 0000000..d07ba00
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/SummaryTransformer.kt
+@@ -0,0 +1,28 @@
++package me.rerere.rikkahub.data.ai.transformers
++
++import me.rerere.ai.core.MessageRole
++import me.rerere.ai.ui.UIMessage
++
++/**
++ * 及时摘要注入：把「之前聊过的摘要」插在最后一条用户消息前面。
++ *
++ * 摘要由「AI 整理」生成（设置 → 记忆库 → AI 整理）。
++ */
++object SummaryTransformer : InputMessageTransformer {
++    override suspend fun transform(
++        ctx: TransformerContext,
++        messages: List<UIMessage>,
++    ): List<UIMessage> {
++        val summary = me.rerere.rikkahub.data.repository.MemoryStore.instance
++            ?.loadSummary(ctx.assistant.id.toString()).orEmpty()
++        if (summary.isBlank()) return messages
++        val lastUserIndex = messages.indexOfLast { it.role == MessageRole.USER }
++        if (lastUserIndex < 0) return messages
++        val msg = UIMessage.system("【之前聊过的摘要】\n$summary")
++        return buildList {
++            addAll(messages.subList(0, lastUserIndex))
++            add(msg)
++            addAll(messages.subList(lastUserIndex, messages.size))
++        }
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/TimeReminderTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/TimeReminderTransformer.kt
 index 1fced14..3bffb8e 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/TimeReminderTransformer.kt
@@ -4547,10 +4584,10 @@ index d2f2753..d05781b 100644
          messageNodeDAO.insertAll(entities)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt
 new file mode 100644
-index 0000000..0bc2639
+index 0000000..94f4224
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,86 @@
 +package me.rerere.rikkahub.data.repository
 +
 +import android.content.Context
@@ -4597,6 +4634,13 @@ index 0000000..0bc2639
 +        val next = fn(_memories.value)
 +        _memories.value = next
 +        persist(next)
++    }
++
++    /** 及时摘要：每个助手一份「之前的聊天摘要」 */
++    fun loadSummary(owner: String): String = prefs.getString("summary_$owner", "") ?: ""
++
++    fun saveSummary(owner: String, text: String) {
++        prefs.edit().putString("summary_$owner", text).apply()
 +    }
 +
 +    /** 整理记忆用哪个模型（空 = 跟聊天一样）。 */
@@ -4731,10 +4775,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..65c4e40
+index 0000000..68e7f7d
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,704 @@
+@@ -0,0 +1,718 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -4997,6 +5041,20 @@ index 0000000..65c4e40
 +                n++
 +            }
 +        }
++
++        // 顺手写一份「及时摘要」（覆盖旧的）
++        runCatching {
++            val sumOut = provider.generateText(
++                providerSetting = providerSetting,
++                messages = listOf(
++                    UIMessage.system("用三四句话总结下面这段聊天里发生过的事，留作以后的背景。只输出摘要本身。"),
++                    UIMessage.user(text),
++                ),
++                params = TextGenerationParams(model = model),
++            ).message.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
++            if (sumOut.isNotBlank()) store.saveSummary(assistant.id.toString(), sumOut)
++        }
++
 +        return n
 +    }
 +
@@ -6412,7 +6470,7 @@ index bc4a859..9f9df37 100644
              .setContentText(getString(R.string.notification_live_update_title))
              .setContentIntent(getConversationPendingIntent(conversationId))
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..d4fe3de 100644
+index 22abacc..cb98f81 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -49,6 +49,7 @@ import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
@@ -6431,16 +6489,17 @@ index 22abacc..d4fe3de 100644
  import me.rerere.rikkahub.data.model.toMessageNode
  import me.rerere.rikkahub.data.repository.ConversationRepository
  import me.rerere.rikkahub.data.repository.FolderRepository
-@@ -135,6 +137,8 @@ private val inputTransformers by lazy {
+@@ -135,6 +137,9 @@ private val inputTransformers by lazy {
          PlaceholderTransformer,
          DocumentAsPromptTransformer,
          OcrTransformer,
 +        // 记忆注入：锁定的每轮必带，其余按关键词挑
 +        MemoryTransformer,
++        me.rerere.rikkahub.data.ai.transformers.SummaryTransformer,
      )
  }
  
-@@ -344,6 +348,75 @@ class ChatService(
+@@ -344,6 +349,75 @@ class ChatService(
          }
      }
  
@@ -6516,7 +6575,7 @@ index 22abacc..d4fe3de 100644
      /** Enqueue immediately; the result belongs to this item even after edits or later turns. */
      fun enqueueVoiceMessage(conversationId: Uuid, text: String): Deferred<String?> {
          val session = sessionManager.getOrCreate(conversationId)
-@@ -391,7 +464,7 @@ class ChatService(
+@@ -391,7 +465,7 @@ class ChatService(
                  val settings = settingsStore.settingsFlow.first()
                  val assistant = settings.getAssistantById(currentConversation.assistantId)
                      ?: settings.getCurrentAssistant()
@@ -6525,7 +6584,7 @@ index 22abacc..d4fe3de 100644
  
                  // 添加消息到列表
                  val newConversation = currentConversation.copy(
-@@ -439,7 +512,11 @@ class ChatService(
+@@ -439,7 +513,11 @@ class ChatService(
          return job
      }
  
@@ -6538,7 +6597,7 @@ index 22abacc..d4fe3de 100644
          return parts.map { part ->
              when (part) {
                  is UIMessagePart.Text -> {
-@@ -447,7 +524,8 @@ class ChatService(
+@@ -447,7 +525,8 @@ class ChatService(
                          text = part.text.replaceRegexes(
                              assistant = assistant,
                              scope = AssistantAffectScope.USER,
@@ -6548,7 +6607,7 @@ index 22abacc..d4fe3de 100644
                          )
                      )
                  }
-@@ -652,11 +730,19 @@ class ChatService(
+@@ -652,11 +731,19 @@ class ChatService(
                  settings = settings,
                  model = model,
                  processingStatus = session.processingStatus,
@@ -6572,7 +6631,7 @@ index 22abacc..d4fe3de 100644
                      }
                  },
                  assistant = assistant,
-@@ -933,8 +1019,17 @@ class ChatService(
+@@ -933,8 +1020,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -6591,7 +6650,7 @@ index 22abacc..d4fe3de 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +1056,7 @@ class ChatService(
+@@ -961,7 +1057,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -6600,7 +6659,7 @@ index 22abacc..d4fe3de 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1081,38 @@ class ChatService(
+@@ -986,15 +1082,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -6644,7 +6703,7 @@ index 22abacc..d4fe3de 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1314,7 @@ class ChatService(
+@@ -1196,7 +1315,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -6653,7 +6712,7 @@ index 22abacc..d4fe3de 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1325,11 @@ class ChatService(
+@@ -1207,7 +1326,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -9409,7 +9468,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..064cc33 100644
+index a18dd69..63da827 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,17 @@ import androidx.compose.animation.fadeIn
@@ -10121,6 +10180,15 @@ index a18dd69..064cc33 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
+@@ -334,7 +772,7 @@ private fun MessagePartsBlock(
+                                         reasoning = step.reasoning,
+                                         model = model,
+                                         assistant = assistant,
+-                                        collapsedAdaptiveWidth = isReasoningOnlyBlock,
++                                        collapsedAdaptiveWidth = true,
+                                     )
+                                 }
+                             }
 @@ -356,6 +794,8 @@ private fun MessagePartsBlock(
                                  }
                              }
@@ -11290,6 +11358,34 @@ index 11460d8..950c370 100644
                  ),
                  style = reasoningTextStyle,
                  modifier = Modifier.fillMaxSize(),
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageTools.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageTools.kt
+index 363e607..a95f5f4 100644
+--- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageTools.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageTools.kt
+@@ -65,6 +65,7 @@ private const val ASK_USER_TOOL_NAME = "ask_user"
+ fun ChainOfThoughtScope.ChatMessageServerToolStep(tool: UIMessagePart.ServerTool) {
+     val loading = !tool.isFinished
+     ChainOfThoughtStep(
++        collapsedAdaptiveWidth = true,
+         icon = {
+             if (loading) {
+                 DotLoading(size = 10.dp)
+@@ -132,6 +133,7 @@ fun ChainOfThoughtScope.ChatMessageToolStep(
+     val hasExtraContent = renderer.hasSummary(context) || isDenied || images.isNotEmpty()
+ 
+     ControlledChainOfThoughtStep(
++        collapsedAdaptiveWidth = true,
+         expanded = expanded,
+         onExpandedChange = { expanded = it },
+         icon = {
+@@ -288,6 +290,7 @@ private fun ChainOfThoughtScope.AskUserToolStep(
+     var expanded by remember { mutableStateOf(true) }
+ 
+     ControlledChainOfThoughtStep(
++        collapsedAdaptiveWidth = true,
+         expanded = expanded,
+         onExpandedChange = { expanded = it },
+         icon = {
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/richtext/HtmlBlock.kt
 new file mode 100644
 index 0000000..25b24e9
