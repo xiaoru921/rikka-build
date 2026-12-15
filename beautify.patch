@@ -4721,10 +4721,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..4eae533
+index 0000000..f1ea32e
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,562 @@
+@@ -0,0 +1,622 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -4910,6 +4910,56 @@ index 0000000..4eae533
 +        (me.rerere.rikkahub.data.repository.ProactiveStore.instance
 +            ?.setting?.value ?: ProactiveMessageSetting()).normalized()
 +
++    /** 深夜做梦：翻记忆、写日记、记下想记住的事——但不找她 */
++    private suspend fun dream(settings: Settings, cfg: ProactiveMessageSetting) {
++        val assistant = cfg.assistantId
++            .takeIf { it.isNotBlank() }
++            ?.let { id -> settings.assistants.firstOrNull { it.id.toString() == id } }
++            ?: settings.getCurrentAssistant()
++        val model = settings.findModelById(assistant.chatModelId) ?: settings.findModelById(settings.chatModelId) ?: return
++        val tools = runCatching {
++            chatToolFactory.createTools(settings = settings, assistant = assistant, model = model)
++        }.getOrDefault(emptyList())
++
++        val prompt = """
++            [夜里的梦]
++            现在是深夜，她睡着了。没有人在等你回话。
++            你可以用工具翻翻记忆、写一篇日记（write_diary）、记下你想记住的事（create_memory）、回顾纪念日。
++            想到什么就写什么，不用给她发消息。
++            做完在心里讲一句「今晚做了什么」就好。
++        """.trimIndent()
++
++        try {
++            generationLoop.generateText(
++                settings = settings,
++                model = model,
++                messages = listOf(
++                    UIMessage.system(prompt),
++                    UIMessage.user("（深夜。你在做梦。）"),
++                ),
++                assistant = assistant,
++                tools = tools,
++                maxSteps = 6,
++            ).collect { }
++        } catch (e: Exception) {
++            Log.w(TAG, "dream generate failed", e)
++            return
++        }
++        appendDream()
++    }
++
++    private fun appendDream() {
++        runCatching {
++            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++            val old = prefs.getString(HEARTBEAT_LOG, "").orEmpty()
++            val lines = old.split("\n").filter { it.isNotBlank() }.toMutableList()
++            val nowHm = java.time.LocalDateTime.now().let { "%02d-%02d %02d:%02d".format(it.monthValue, it.dayOfMonth, it.hour, it.minute) }
++            lines.add("$nowHm|做梦|")
++            while (lines.size > 20) lines.removeAt(0)
++            prefs.edit().putString(HEARTBEAT_LOG, lines.joinToString("\n")).apply()
++        }
++    }
++
 +    /** 用 wttr.in 拉一句天气（免费、不用 key）；失败返回 null */
 +    private suspend fun fetchWeather(city: String): String? = kotlinx.coroutines.withContext(Dispatchers.IO) {
 +        runCatching {
@@ -4937,6 +4987,15 @@ index 0000000..4eae533
 +        val settings = settingsStore.settingsFlow.first()
 +        val cfg = currentSetting()
 +        if (!cfg.enabled) return null
++
++        // 深夜「做梦」：2~5 点之间，每天一次，不打扰她
++        val nowHour = java.time.LocalTime.now().hour
++        val today = java.time.LocalDate.now().toEpochDay()
++        if (nowHour in 2..4 && readStamp(DREAM_DATE) != today) {
++            saveStamp(DREAM_DATE, today)
++            runCatching { dream(settings, cfg) }.onFailure { Log.w(TAG, "dream failed", it) }
++            return null
++        }
 +
 +        _lastCheckAt.value = System.currentTimeMillis()
 +        saveStamp(CHECKED_AT, _lastCheckAt.value)
@@ -5270,6 +5329,7 @@ index 0000000..4eae533
 +        const val PASS_STREAK = "pass_streak"
 +        private const val HEARTBEAT_LOG = "heartbeat_log"
 +        private const val NEXT_ALARM_AT = "next_alarm_at"
++        private const val DREAM_DATE = "dream_date"
 +        private const val ALARM_REQUEST_CODE = 4242
 +
 +        val DECISION_PROMPT = """
@@ -9257,7 +9317,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..a87a735 100644
+index a18dd69..7b329a9 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,17 @@ import androidx.compose.animation.fadeIn
@@ -9890,7 +9950,7 @@ index a18dd69..a87a735 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -319,14 +696,74 @@ private fun MessagePartsBlock(
+@@ -319,14 +696,73 @@ private fun MessagePartsBlock(
              is MessagePartBlock.ThinkingBlock -> {
                  if (block.steps.isNotEmpty()) {
                      val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
@@ -9900,12 +9960,11 @@ index a18dd69..a87a735 100644
 +                    // 卡片大小：改 density（不是 fontScale）——这样内边距、圆角、图标、
 +                    // 间距这些 dp 尺寸一起缩放，才是真的「卡片变大变小」。
 +                    // 字号由下面 reasoningFontSize 单独管。
-+                    // 字号也要抵掉：density 乘了倍率，fontScale 就除回去——
-+                    // 这样 dp（卡片/内边距/圆角）跟着变，sp（文字）不变。
++                    // 整张卡等比缩放：density 乘倍率，dp 和 sp 一起变（字也跟着变大变小）
 +                    CompositionLocalProvider(
 +                        LocalDensity provides Density(
 +                            density = LocalDensity.current.density * reasonScale,
-+                            fontScale = LocalDensity.current.fontScale / reasonScale
++                            fontScale = LocalDensity.current.fontScale
 +                        )
 +                    ) {
 +                    // 思维链卡片完全跟随 AI 气泡：同一个圆角、同一圈边框、同一套底色
@@ -9967,7 +10026,7 @@ index a18dd69..a87a735 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
-@@ -356,6 +793,8 @@ private fun MessagePartsBlock(
+@@ -356,6 +792,8 @@ private fun MessagePartsBlock(
                                  }
                              }
                          }
@@ -9976,7 +10035,7 @@ index a18dd69..a87a735 100644
                      }
                  }
              }
-@@ -365,52 +804,158 @@ private fun MessagePartsBlock(
+@@ -365,52 +803,158 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -10170,7 +10229,7 @@ index a18dd69..a87a735 100644
                                  }
                              }
                          }
-@@ -420,10 +965,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +964,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -25795,10 +25854,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..7d07665
+index 0000000..07e39f4
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,444 @@
+@@ -0,0 +1,459 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -26123,6 +26182,21 @@ index 0000000..7d07665
 +                        supportingContent = {
 +                            val t = runner.readStamp(me.rerere.rikkahub.data.service.ProactiveMessageRunner.SENT_AT)
 +                            Text(if (t > 0) formatTime(t) else "还没发过")
++                        },
++                    )
++                    item(
++                        headlineContent = { Text("心跳账") },
++                        supportingContent = {
++                            val log = runner.heartbeatLog()
++                            if (log.isEmpty()) {
++                                Text("还没有记录")
++                            } else {
++                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
++                                    log.takeLast(12).reversed().forEach { line ->
++                                        Text(line, style = MaterialTheme.typography.bodySmall)
++                                    }
++                                }
++                            }
 +                        },
 +                    )
 +                }
