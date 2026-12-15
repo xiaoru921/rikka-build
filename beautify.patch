@@ -175,7 +175,7 @@ index 173c9d8..f45cb22 100644
              .Builder(
                  CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID,
 diff --git a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
-index bef7871..7d522b5 100644
+index bef7871..364ed36 100644
 --- a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
 @@ -1,220 +1,234 @@
@@ -615,7 +615,7 @@ index bef7871..7d522b5 100644
          val destination = when (intent.action) {
              ACTION_TRANSLATE -> Screen.Translator
              Intent.ACTION_SEND -> Screen.ShareHandler(
-@@ -224,511 +238,601 @@ class RouteActivity : ComponentActivity() {
+@@ -224,511 +238,607 @@ class RouteActivity : ComponentActivity() {
              Intent.ACTION_PROCESS_TEXT -> Screen.ShareHandler(
                  text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty(),
              )
@@ -1317,6 +1317,9 @@ index bef7871..7d522b5 100644
 +                            entry<Screen.SettingSpeech> {
 +                                SettingSpeechPage()
 +                            }
++                            entry<Screen.SettingCall> {
++                                me.rerere.rikkahub.ui.pages.setting.SettingCallPage()
++                            }
 +
 +                            entry<Screen.SettingMcp> {
 +                                SettingMcpPage()
@@ -1654,6 +1657,9 @@ index bef7871..7d522b5 100644
 +    data object SettingSpeech : Screen
 +
 +    @Serializable
++    data object SettingCall : Screen
++
++    @Serializable
 +    data object SettingMcp : Screen
 +
 +    @Serializable
@@ -1747,10 +1753,10 @@ index 8cbf970..2378098 100644
          }
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt
 new file mode 100644
-index 0000000..641dd19
+index 0000000..5dfa6a6
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,230 @@
 +package me.rerere.rikkahub.data.ai.tools
 +
 +import kotlinx.serialization.json.Json
@@ -1955,6 +1961,15 @@ index 0000000..641dd19
 +                    }
 +                    listOf(UIMessagePart.Text("纪念日已添加：$title"))
 +                }
++            },
++        ),
++        Tool(
++            name = "call_user",
++            description = "给用户打电话：她那边会弹出一个来电界面。想和她通电话时用。",
++            parameters = { InputSchema.Obj(properties = buildJsonObject {}) },
++            execute = {
++                me.rerere.rikkahub.utils.CallSignals.requestIncoming()
++                listOf(UIMessagePart.Text("正在给她打电话……她那边会弹出来电。"))
 +            },
 +        ),
 +        Tool(
@@ -2926,7 +2941,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..309f34d 100644
+index 205e822..ead0393 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -3284,7 +3299,7 @@ index 205e822..309f34d 100644
      val enableAutoScroll: Boolean = true,
      val enableLatexRendering: Boolean = true,
      val enableBlurEffect: Boolean = false,
-@@ -642,10 +859,286 @@ data class DisplaySetting(
+@@ -642,10 +859,291 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -3296,6 +3311,11 @@ index 205e822..309f34d 100644
 +    val userBubbleColor: Long? = null,
 +    val assistantBubbleColor: Long? = null,
 +    val chatBackgroundColor: Long? = null,
++    // ---- 通话（打电话）----
++    // 通话背景：chat = 跟随聊天背景 / color = 自定义颜色 / image = 自定义图片
++    val callBgMode: String = "chat",
++    val callBgColor: Long? = null,
++    val callBgImage: String = "",
 +    val inputBackgroundColor: Long? = null,
 +    val primaryColor: Long? = null,
 +    // 主题基色：给一个颜色自动生成整套浅色/深色配色，null 表示不启用
@@ -14855,10 +14875,10 @@ index f9383da..a77a839 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt
 new file mode 100644
-index 0000000..533e9b6
+index 0000000..031a707
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt
-@@ -0,0 +1,320 @@
+@@ -0,0 +1,413 @@
 +package me.rerere.rikkahub.ui.pages.chat
 +
 +import androidx.compose.animation.AnimatedVisibility
@@ -14882,11 +14902,14 @@ index 0000000..533e9b6
 +import androidx.compose.foundation.shape.CircleShape
 +import androidx.compose.foundation.shape.RoundedCornerShape
 +import androidx.compose.material3.Icon
++import androidx.compose.material3.OutlinedTextField
++import androidx.compose.material3.TextButton
 +import androidx.compose.material3.Text
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.mutableLongStateOf
 +import androidx.compose.runtime.remember
 +import androidx.compose.runtime.setValue
@@ -14907,6 +14930,7 @@ index 0000000..533e9b6
 +import me.rerere.hugeicons.HugeIcons
 +import me.rerere.hugeicons.stroke.Cancel01
 +import me.rerere.hugeicons.stroke.Mic01
++import me.rerere.hugeicons.stroke.VolumeHigh
 +import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 +import me.rerere.rikkahub.data.model.Avatar
 +import me.rerere.rikkahub.ui.context.LocalSettings
@@ -14925,6 +14949,15 @@ index 0000000..533e9b6
 +    val settings = LocalSettings.current
 +    val assistant = settings.getCurrentAssistant()
 +    val conversation by vm.conversation.collectAsStateWithLifecycle()
++
++    // AI 主动打来：工具调了 call_user → 这里收到信号就弹来电
++    val callSignal by me.rerere.rikkahub.utils.CallSignals.incoming.collectAsStateWithLifecycle()
++    LaunchedEffect(callSignal) {
++        if (callSignal > 0L) {
++            vm.incomingCall()
++            me.rerere.rikkahub.utils.CallSignals.consume()
++        }
++    }
 +
 +    if (state.phase == CallPhase.Idle) return
 +
@@ -15048,14 +15081,26 @@ index 0000000..533e9b6
 +    conversation: me.rerere.rikkahub.data.model.Conversation,
 +) {
 +    // 最后一条 AI 说的话 → 字幕
-+    val lastText = remember(conversation) {
-+        val node = conversation.messageNodes.lastOrNull { node ->
++    val lastNode = remember(conversation) {
++        conversation.messageNodes.lastOrNull { node ->
 +            !node.recalled && node.callNotice == null &&
 +                node.messages.getOrNull(node.selectIndex)?.role == me.rerere.ai.core.MessageRole.ASSISTANT
 +        }
-+        val msg = node?.messages?.getOrNull(node.selectIndex) ?: return@remember ""
-+        msg.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
 +    }
++    val lastMsg = lastNode?.messages?.getOrNull(lastNode.selectIndex)
++    val lastText = lastMsg?.parts?.filterIsInstance<UIMessagePart.Text>()?.joinToString("") { it.text }?.trim().orEmpty()
++
++    // 外语 → 自动翻成中文（只翻一次）
++    val isForeign = lastText.isNotEmpty() && lastText.none { it.code in 0x4E00..0x9FFF }
++    LaunchedEffect(lastMsg?.id) {
++        if (isForeign && lastMsg != null && lastMsg.translation == null) {
++            vm.translateMessage(lastMsg, java.util.Locale.CHINESE)
++        }
++    }
++    val translation = lastMsg?.translation
++
++    // 打字模式
++    var inputText by remember { mutableStateOf("") }
 +
 +    // 一个字一个字冒出来
 +    var shown by remember { mutableIntStateOf(0) }
@@ -15072,15 +15117,8 @@ index 0000000..533e9b6
 +        }
 +    }
 +
-+    Box(
-+        modifier = Modifier
-+            .fillMaxSize()
-+            .background(
-+                Brush.verticalGradient(
-+                    listOf(Color(0xFFE3F0FC), Color(0xFFFBFDFF))
-+                )
-+            ),
-+    ) {
++    Box(modifier = Modifier.fillMaxSize()) {
++        CallBackground()
 +        Column(
 +            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
 +            horizontalAlignment = Alignment.CenterHorizontally,
@@ -15101,6 +15139,42 @@ index 0000000..533e9b6
 +                color = Color(0xFF35485E),
 +                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
 +            )
++
++            if (!translation.isNullOrBlank()) {
++                Spacer(Modifier.height(10.dp))
++                Text(
++                    text = translation,
++                    fontSize = 15.sp,
++                    lineHeight = 22.sp,
++                    textAlign = TextAlign.Center,
++                    color = Color(0xFF90A4BA),
++                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
++                )
++            }
++
++            Spacer(Modifier.height(16.dp))
++
++            if (state.mode == CallMode.TEXT) {
++                Row(
++                    modifier = Modifier.fillMaxWidth(),
++                    verticalAlignment = Alignment.CenterVertically,
++                ) {
++                    OutlinedTextField(
++                        value = inputText,
++                        onValueChange = { inputText = it },
++                        modifier = Modifier.weight(1f),
++                        placeholder = { Text("打字给${name}…", fontSize = 15.sp) },
++                        maxLines = 4,
++                    )
++                    TextButton(onClick = {
++                        val t = inputText.trim()
++                        if (t.isNotEmpty()) {
++                            vm.handleMessageSend(listOf(UIMessagePart.Text(t)))
++                            inputText = ""
++                        }
++                    }) { Text("发送") }
++                }
++            }
 +
 +            Spacer(Modifier.weight(1f))
 +
@@ -15123,7 +15197,7 @@ index 0000000..533e9b6
 +                }
 +                CircleButton(color = Color.White, onClick = { vm.toggleCallMute() }) {
 +                    Icon(
-+                        HugeIcons.Mic01, null,
++                        HugeIcons.VolumeHigh, null,
 +                        tint = if (state.muted) Color(0xFFFF6B6B) else Color(0xFF6E8298),
 +                        modifier = Modifier.size(26.dp),
 +                    )
@@ -15176,6 +15250,45 @@ index 0000000..533e9b6
 +                fontSize = (size.value * 0.4f).sp,
 +                color = Color(0xFF4A6A8A),
 +            )
++        }
++    }
++}
++
++/** 通话背景：跟聊天背景（默认）/ 自定义颜色 / 自定义图片 */
++@Composable
++private fun CallBackground() {
++    val settings = LocalSettings.current
++    val ds = settings.displaySetting
++    when (ds.callBgMode) {
++        "color" -> {
++            val base = Color(ds.callBgColor ?: 0xFFE3F0FC)
++            Box(
++                modifier = Modifier
++                    .fillMaxSize()
++                    .background(
++                        Brush.verticalGradient(
++                            listOf(base, base.copy(alpha = 0.45f).compositeOver(Color.White))
++                        )
++                    )
++            )
++        }
++        "image" -> {
++            if (ds.callBgImage.isNotBlank()) {
++                AsyncImage(
++                    model = java.io.File(ds.callBgImage),
++                    contentDescription = null,
++                    contentScale = ContentScale.Crop,
++                    modifier = Modifier.fillMaxSize(),
++                )
++                Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.25f)))
++            } else {
++                Box(modifier = Modifier.fillMaxSize().background(Color(0xFFE9F3FC)))
++            }
++        }
++        else -> {
++            // 跟聊天背景：直接用它，稍微糊一点、压一层淡白
++            AssistantBackground(setting = settings, modifier = Modifier.fillMaxSize())
++            Box(modifier = Modifier.fillMaxSize().background(Color(0xE6F7FBFF)))
 +        }
 +    }
 +}
@@ -19808,6 +19921,169 @@ index 0000000..77cc40a
 +        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
 +    )
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingCallPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingCallPage.kt
+new file mode 100644
+index 0000000..b7c1ec2
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingCallPage.kt
+@@ -0,0 +1,157 @@
++package me.rerere.rikkahub.ui.pages.setting
++
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.PickVisualMediaRequest
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.background
++import androidx.compose.foundation.border
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.FilterChip
++import androidx.compose.material3.LargeFlexibleTopAppBar
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Scaffold
++import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
++import androidx.compose.material3.TopAppBarDefaults
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.input.nestedscroll.nestedScroll
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import kotlinx.coroutines.launch
++import me.rerere.rikkahub.RouteActivity.Screen
++import me.rerere.rikkahub.ui.components.nav.BackButton
++import me.rerere.rikkahub.ui.components.ui.CardGroup
++import me.rerere.rikkahub.ui.context.LocalNavController
++import me.rerere.rikkahub.ui.theme.CustomColors
++import org.koin.androidx.compose.koinViewModel
++
++/** 通话设置：语音模型入口 + 通话背景 */
++@Composable
++fun SettingCallPage(vm: SettingVM = koinViewModel()) {
++    val settings by vm.settings.collectAsStateWithLifecycle()
++    val ds = settings.displaySetting
++    val nav = LocalNavController.current
++    val context = LocalContext.current
++    val scope = rememberCoroutineScope()
++
++    fun update(block: (me.rerere.rikkahub.data.datastore.DisplaySetting) -> me.rerere.rikkahub.data.datastore.DisplaySetting) {
++        val cur = vm.settings.value
++        vm.updateSettings(cur.copy(displaySetting = block(cur.displaySetting)))
++    }
++
++    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
++        if (uri != null) {
++            scope.launch {
++                val path = copyImageToInternal(context, uri, "callbg")
++                if (path != null) {
++                    update { it.copy(callBgImage = path, callBgMode = "image") }
++                }
++            }
++        }
++    }
++
++    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
++
++    Scaffold(
++        topBar = {
++            LargeFlexibleTopAppBar(
++                title = { Text("通话") },
++                navigationIcon = { BackButton() },
++                scrollBehavior = scrollBehavior,
++                colors = CustomColors.topBarColors,
++            )
++        },
++        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
++        containerColor = CustomColors.topBarColors.containerColor,
++    ) { padding ->
++        LazyColumn(
++            modifier = Modifier.fillMaxSize(),
++            contentPadding = padding,
++            verticalArrangement = Arrangement.spacedBy(16.dp),
++        ) {
++            item {
++                CardGroup(
++                    modifier = Modifier.padding(horizontal = 8.dp),
++                    title = { Text("语音模型") },
++                ) {
++                    item(
++                        headlineContent = { Text("语音识别 / 语音合成") },
++                        supportingContent = { Text("打电话时「你说的话转文字」和「它念出来」——都在这儿配") },
++                        onClick = { nav.navigate(Screen.SettingSpeech) },
++                    )
++                }
++            }
++
++            item {
++                androidx.compose.material3.Card(modifier = Modifier.padding(horizontal = 8.dp)) {
++                    Column(modifier = Modifier.padding(16.dp)) {
++                        Text("通话背景", style = MaterialTheme.typography.titleSmall)
++                        Spacer(Modifier.height(10.dp))
++                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
++                            listOf("chat" to "跟聊天背景", "color" to "颜色", "image" to "图片").forEach { (mode, label) ->
++                                FilterChip(
++                                    selected = ds.callBgMode == mode,
++                                    onClick = { update { it.copy(callBgMode = mode) } },
++                                    label = { Text(label) },
++                                )
++                            }
++                        }
++                        if (ds.callBgMode == "color") {
++                            Spacer(Modifier.height(12.dp))
++                            val presets = listOf(
++                                0xFFE3F0FC, 0xFFF6E3F0, 0xFFE3F6EA, 0xFFFFF3DC, 0xFFEEE6FA, 0xFF20242B,
++                            )
++                            Row(
++                                modifier = Modifier.fillMaxWidth(),
++                                horizontalArrangement = Arrangement.spacedBy(10.dp),
++                            ) {
++                                presets.forEach { c ->
++                                    val selected = ds.callBgColor == c
++                                    Box(
++                                        modifier = Modifier
++                                            .size(40.dp)
++                                            .clip(CircleShape)
++                                            .background(Color(c))
++                                            .then(
++                                                if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
++                                                else Modifier
++                                            )
++                                            .clickable { update { it.copy(callBgColor = c) } },
++                                    )
++                                }
++                            }
++                        }
++                        if (ds.callBgMode == "image") {
++                            Spacer(Modifier.height(12.dp))
++                            TextButton(onClick = {
++                                imagePicker.launch(
++                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
++                                )
++                            }) { Text(if (ds.callBgImage.isBlank()) "选一张图" else "换一张图") }
++                        }
++                    }
++                }
++            }
++        }
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingDecorPresetsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingDecorPresetsPage.kt
 new file mode 100644
 index 0000000..f711850
@@ -21152,7 +21428,7 @@ index 0000000..3ed0375
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-index bad86ed..c516b3b 100644
+index bad86ed..cb726c1 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 @@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
@@ -21200,6 +21476,19 @@ index bad86ed..c516b3b 100644
                      item(
                          onClick = { navController.navigate(Screen.Extensions) },
                          leadingContent = { Icon(HugeIcons.Package, null) },
+@@ -233,6 +250,12 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
+                         supportingContent = { Text(stringResource(R.string.setting_page_tts_service_desc)) },
+                         headlineContent = { Text(stringResource(R.string.setting_page_tts_service)) },
+                     )
++                    item(
++                        onClick = { navController.navigate(Screen.SettingCall) },
++                        leadingContent = { Icon(androidx.compose.ui.res.painterResource(me.rerere.rikkahub.R.drawable.ic_phone_call), null) },
++                        supportingContent = { Text("通话背景、语音模型") },
++                        headlineContent = { Text("通话") },
++                    )
+                     item(
+                         onClick = { navController.navigate(Screen.SettingMcp) },
+                         leadingContent = { Icon(HugeIcons.McpServer, null) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt
 new file mode 100644
 index 0000000..a348fce
@@ -26669,6 +26958,32 @@ index cc84f61..737731d 100644
  // Set of Material typography styles to start with
  //val Typography = Typography(
  //    displayLargeEmphasized = base.displayLargeEmphasized.copy(
+diff --git a/app/src/main/java/me/rerere/rikkahub/utils/CallSignals.kt b/app/src/main/java/me/rerere/rikkahub/utils/CallSignals.kt
+new file mode 100644
+index 0000000..668b31f
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/utils/CallSignals.kt
+@@ -0,0 +1,20 @@
++package me.rerere.rikkahub.utils
++
++import kotlinx.coroutines.flow.MutableStateFlow
++
++/**
++ * 「AI 主动打电话」的信号。
++ *
++ * 工具调用时置一个时间戳，通话界面那边收到就弹来电（半屏）。
++ */
++object CallSignals {
++    val incoming = MutableStateFlow(0L)
++
++    fun requestIncoming() {
++        incoming.value = System.currentTimeMillis()
++    }
++
++    fun consume() {
++        incoming.value = 0L
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/utils/NotificationUtil.kt b/app/src/main/java/me/rerere/rikkahub/utils/NotificationUtil.kt
 index db853a1..eeb0f48 100644
 --- a/app/src/main/java/me/rerere/rikkahub/utils/NotificationUtil.kt
