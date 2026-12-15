@@ -4721,10 +4721,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..9e770ac
+index 0000000..bfccf20
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,501 @@
+@@ -0,0 +1,510 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -4867,6 +4867,15 @@ index 0000000..9e770ac
 +            )
 +            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi)
 +            saveStamp(NEXT_ALARM_AT, next)
++        }
++    }
++
++    /** 设置改了（比如把间隔调到 5 分）→ 按新设置重排下一次 */
++    fun reschedule() {
++        runCatching {
++            val cfg = currentSetting()
++            saveStamp(NEXT_ALARM_AT, 0L)
++            if (cfg.enabled) scheduleNextAlarm(randomDelayMinutes(cfg))
 +        }
 +    }
 +
@@ -25704,10 +25713,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..56a9e78
+index 0000000..27214ce
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,435 @@
+@@ -0,0 +1,436 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -25764,6 +25773,7 @@ index 0000000..56a9e78
 +    fun update(value: me.rerere.rikkahub.data.service.ProactiveMessageSetting) {
 +        // 存在独立文件里，不碰 Settings
 +        store.save(value)
++        runCatching { runner.reschedule() }
 +    }
 +
 +    var pickingAssistant by remember { mutableStateOf(false) }
