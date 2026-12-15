@@ -1753,10 +1753,10 @@ index 8cbf970..2378098 100644
          }
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt
 new file mode 100644
-index 0000000..5dfa6a6
+index 0000000..641dd19
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,221 @@
 +package me.rerere.rikkahub.data.ai.tools
 +
 +import kotlinx.serialization.json.Json
@@ -1961,15 +1961,6 @@ index 0000000..5dfa6a6
 +                    }
 +                    listOf(UIMessagePart.Text("纪念日已添加：$title"))
 +                }
-+            },
-+        ),
-+        Tool(
-+            name = "call_user",
-+            description = "给用户打电话：她那边会弹出一个来电界面。想和她通电话时用。",
-+            parameters = { InputSchema.Obj(properties = buildJsonObject {}) },
-+            execute = {
-+                me.rerere.rikkahub.utils.CallSignals.requestIncoming()
-+                listOf(UIMessagePart.Text("正在给她打电话……她那边会弹出来电。"))
 +            },
 +        ),
 +        Tool(
@@ -4685,10 +4676,10 @@ index 0000000..32c574b
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..22f0098
+index 0000000..4b90443
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,413 @@
+@@ -0,0 +1,462 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -4742,13 +4733,21 @@ index 0000000..22f0098
 +    val historyCount: Int = 6,
 +    /** 连续跳过多少次后强制发一条（0 = 不强制） */
 +    val forceAfterPasses: Int = 3,
++    /** 夜里（23:00–7:00）把间隔拉长 */
++    val quietAtNight: Boolean = true,
++    val nightMinIntervalMinutes: Int = 180,
++    val nightMaxIntervalMinutes: Int = 300,
 +) {
 +    fun normalized(): ProactiveMessageSetting {
 +        val lo = minIntervalMinutes.coerceIn(1, 24 * 60)
 +        val hi = maxIntervalMinutes.coerceIn(1, 24 * 60)
++        val nlo = nightMinIntervalMinutes.coerceIn(1, 24 * 60)
++        val nhi = nightMaxIntervalMinutes.coerceIn(1, 24 * 60)
 +        return copy(
 +            minIntervalMinutes = minOf(lo, hi),
 +            maxIntervalMinutes = maxOf(lo, hi),
++            nightMinIntervalMinutes = minOf(nlo, nhi),
++            nightMaxIntervalMinutes = maxOf(nlo, nhi),
 +        )
 +    }
 +
@@ -4812,8 +4811,13 @@ index 0000000..22f0098
 +        (me.rerere.rikkahub.data.repository.ProactiveStore.instance
 +            ?.setting?.value ?: ProactiveMessageSetting()).normalized()
 +
-+    private fun randomDelayMinutes(cfg: ProactiveMessageSetting): Long =
-+        (cfg.minIntervalMinutes + (0..(cfg.maxIntervalMinutes - cfg.minIntervalMinutes)).random()).toLong()
++    private fun randomDelayMinutes(cfg: ProactiveMessageSetting): Long {
++        val hour = java.time.LocalTime.now().hour
++        val night = cfg.quietAtNight && (hour >= 23 || hour < 7)
++        val lo = if (night) cfg.nightMinIntervalMinutes else cfg.minIntervalMinutes
++        val hi = if (night) cfg.nightMaxIntervalMinutes else cfg.maxIntervalMinutes
++        return (lo + (0..(hi - lo)).random()).toLong()
++    }
 +
 +    /**
 +     * 跑一轮。返回写进去的那条内容；没发就返回 null。
@@ -4904,6 +4908,7 @@ index 0000000..22f0098
 +        if (text.isBlank() || text.contains(ProactiveMessageSetting.MARK_PASS)) {
 +            val streak = readStamp(PASS_STREAK) + 1
 +            saveStamp(PASS_STREAK, streak)
++            appendHeartbeat(false, "")
 +            _lastResult.value = "AI 选择不发（已连跳 $streak 次）"
 +            return null
 +        }
@@ -4934,6 +4939,7 @@ index 0000000..22f0098
 +        _lastSentAt.value = System.currentTimeMillis()
 +        _lastResult.value = "已发送：$text"
 +        saveStamp(PASS_STREAK, 0)
++        appendHeartbeat(true, text)
 +        saveStamp(SENT_AT, _lastSentAt.value)
 +        saveStamp(CHECKED_AT, _lastCheckAt.value)
 +
@@ -5054,6 +5060,26 @@ index 0000000..22f0098
 +    }
 +
 +    /** 读一个时间戳；没记录返回 0。 */
++
++    /** 心跳账：每次醒来记一条（时间|有没有说话|内容）。只留最近 20 条。 */
++    private fun appendHeartbeat(sent: Boolean, text: String) {
++        runCatching {
++            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++            val old = prefs.getString(HEARTBEAT_LOG, "").orEmpty()
++            val lines = old.split("\n").filter { it.isNotBlank() }.toMutableList()
++            val nowHm = java.time.LocalDateTime.now().let { "%02d-%02d %02d:%02d".format(it.monthValue, it.dayOfMonth, it.hour, it.minute) }
++            val clean = text.replace("\n", " ").take(40)
++            lines.add("$nowHm|${if (sent) "发了" else "沉默"}|$clean")
++            while (lines.size > 20) lines.removeAt(0)
++            prefs.edit().putString(HEARTBEAT_LOG, lines.joinToString("\n")).apply()
++        }
++    }
++
++    fun heartbeatLog(): List<String> =
++        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
++            .getString(HEARTBEAT_LOG, "").orEmpty()
++            .split("\n").filter { it.isNotBlank() }
++
 +    fun readStamp(key: String): Long =
 +        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(key, 0L)
 +
@@ -5073,10 +5099,23 @@ index 0000000..22f0098
 +            gapMinutes >= 60 -> "${gapMinutes / 60} 小时"
 +            else -> "$gapMinutes 分钟"
 +        }
++        val sentAt = readStamp(SENT_AT)
++        val sentText = if (sentAt > 0L) {
++            val m = ((System.currentTimeMillis() - sentAt) / 60_000L).coerceAtLeast(0)
++            when {
++                m >= 1440 -> "上次主动找她：${m / 1440} 天前"
++                m >= 60 -> "上次主动找她：${m / 60} 小时前"
++                else -> "上次主动找她：$m 分钟前"
++            }
++        } else "还没有主动找过她"
++        val log = heartbeatLog().takeLast(5).joinToString("\n") { "  $it" }
++        val logText = if (log.isBlank()) "" else "\n最近几次心跳：\n$log\n"
 +        return """
-+            [主动消息上下文]
-+            当前时间：$timeText
-+            距离上次说话：$gapText
++            [心跳]
++            当前时间：$timeText（${java.time.LocalDate.now().dayOfWeek.name}）
++            距离上次聊天：$gapText
++            $sentText
++            $logText
 +            请根据以上，决定要不要主动找她说一句话。没什么好说的就回 [PASS]。
 +        """.trimIndent()
 +    }
@@ -5088,6 +5127,7 @@ index 0000000..22f0098
 +        const val CHECKED_AT = "checked_at"
 +        private const val NOTIFICATION_ID = 30001
 +        const val PASS_STREAK = "pass_streak"
++        private const val HEARTBEAT_LOG = "heartbeat_log"
 +
 +        val DECISION_PROMPT = """
 +            你正在扮演用户的伴侣/朋友，现在有机会主动给她发一条消息。
@@ -16467,7 +16507,7 @@ index 6f7f137..c3864e1 100644
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-index 5460f45..32baf4d 100644
+index 5460f45..d38f1d1 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 @@ -2,9 +2,11 @@ package me.rerere.rikkahub.ui.pages.chat
@@ -16621,7 +16661,7 @@ index 5460f45..32baf4d 100644
      val attachmentPickerActions = rememberChatAttachmentPickerActions(
          inputState = inputState,
          setting = setting,
-@@ -307,218 +339,269 @@ private fun ChatPageContent(
+@@ -307,218 +339,268 @@ private fun ChatPageContent(
  
      TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
  
@@ -16641,7 +16681,6 @@ index 5460f45..32baf4d 100644
 +            onClickMenu = {
 +                previewMode = !previewMode
 +            },
-+            onCall = { vm.dialCall() },
 +            onUpdateTitle = {
 +                vm.updateTitle(it)
 +            }
@@ -16950,15 +16989,15 @@ index 5460f45..32baf4d 100644
 +                    onClickSuggestion = { suggestion ->
 +                        inputState.editingMessage = null
 +                        inputState.setMessageText(suggestion)
-+                    },
+                     },
+-                    onMoreClick = {
+-                        showFilesSheet = true
 +                    onTranslate = { message, locale ->
 +                        vm.translateMessage(message, locale)
 +                    },
 +                    onClearTranslation = { message ->
 +                        vm.clearTranslationField(message.id)
-                     },
--                    onMoreClick = {
--                        showFilesSheet = true
++                    },
 +                    onJumpToMessage = { index ->
 +                        previewMode = false
 +                        scope.launch {
@@ -17074,7 +17113,7 @@ index 5460f45..32baf4d 100644
              )
          }
  
-@@ -531,10 +614,15 @@ private fun ChatPageContent(
+@@ -531,10 +613,14 @@ private fun ChatPageContent(
                  vm = vm,
                  attachmentPickerActions = attachmentPickerActions,
                  onStartVoiceMode = onStartVoiceMode,
@@ -17085,13 +17124,12 @@ index 5460f45..32baf4d 100644
          }
 -    }
 +    
-+            CallOverlay(vm = vm, onStartVoice = onStartVoiceMode)
 +        }
 +        }
  }
  
  @Composable
-@@ -546,6 +634,9 @@ private fun ChatFilesPickerSheet(
+@@ -546,6 +632,9 @@ private fun ChatFilesPickerSheet(
      vm: ChatVM,
      attachmentPickerActions: ChatAttachmentPickerActions,
      onStartVoiceMode: () -> Unit,
@@ -17101,7 +17139,7 @@ index 5460f45..32baf4d 100644
      onDismiss: () -> Unit,
  ) {
      val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-@@ -593,6 +684,8 @@ private fun ChatFilesPickerSheet(
+@@ -593,6 +682,8 @@ private fun ChatFilesPickerSheet(
                  vm.updateConversation(it)
                  vm.saveConversationAsync()
              },
@@ -17110,7 +17148,7 @@ index 5460f45..32baf4d 100644
              showInjectionSheet = showInjectionSheet,
              onShowInjectionSheetChange = { showInjectionSheet = it },
              showCompressDialog = showCompressDialog,
-@@ -622,11 +715,13 @@ private fun ChatFilesPickerSheet(
+@@ -622,6 +713,7 @@ private fun ChatFilesPickerSheet(
  private fun TopBar(
      settings: Settings,
      conversation: Conversation,
@@ -17118,13 +17156,7 @@ index 5460f45..32baf4d 100644
      drawerState: DrawerState,
      bigScreen: Boolean,
      previewMode: Boolean,
-     onClickMenu: () -> Unit,
-     onNewChat: () -> Unit,
-+    onCall: () -> Unit,
-     onUpdateTitle: (String) -> Unit
- ) {
-     val scope = rememberCoroutineScope()
-@@ -636,6 +731,16 @@ private fun TopBar(
+@@ -636,6 +728,16 @@ private fun TopBar(
      }
  
      TopAppBar(
@@ -17141,7 +17173,7 @@ index 5460f45..32baf4d 100644
          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
          navigationIcon = {
              if (!bigScreen) {
-@@ -660,6 +765,8 @@ private fun TopBar(
+@@ -660,6 +762,8 @@ private fun TopBar(
                  },
                  color = Color.Transparent,
              ) {
@@ -17150,7 +17182,7 @@ index 5460f45..32baf4d 100644
                  Column {
                      val assistant = settings.getCurrentAssistant()
                      val model = settings.getCurrentChatModel()
-@@ -667,7 +774,7 @@ private fun TopBar(
+@@ -667,7 +771,7 @@ private fun TopBar(
                      Text(
                          text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                          maxLines = 1,
@@ -17159,7 +17191,7 @@ index 5460f45..32baf4d 100644
                          overflow = TextOverflow.Ellipsis,
                      )
                      if (model != null && provider != null) {
-@@ -676,15 +783,20 @@ private fun TopBar(
+@@ -676,9 +780,7 @@ private fun TopBar(
                              overflow = TextOverflow.Ellipsis,
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
@@ -17170,19 +17202,6 @@ index 5460f45..32baf4d 100644
                          )
                      }
                  }
-             }
-         },
-         actions = {
-+            // 打电话：点一下弹半屏来电/去电窗
-+            IconButton(
-+                onClick = { onCall() }
-+            ) {
-+                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_phone_call), "打电话")
-+            }
-+
-             IconButton(
-                 onClick = {
-                     onClickMenu()
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
 index f86b1da..fa6851b 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
@@ -21552,7 +21571,7 @@ index 0000000..3ed0375
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-index bad86ed..cb726c1 100644
+index bad86ed..c516b3b 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 @@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
@@ -21600,19 +21619,6 @@ index bad86ed..cb726c1 100644
                      item(
                          onClick = { navController.navigate(Screen.Extensions) },
                          leadingContent = { Icon(HugeIcons.Package, null) },
-@@ -233,6 +250,12 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
-                         supportingContent = { Text(stringResource(R.string.setting_page_tts_service_desc)) },
-                         headlineContent = { Text(stringResource(R.string.setting_page_tts_service)) },
-                     )
-+                    item(
-+                        onClick = { navController.navigate(Screen.SettingCall) },
-+                        leadingContent = { Icon(androidx.compose.ui.res.painterResource(me.rerere.rikkahub.R.drawable.ic_phone_call), null) },
-+                        supportingContent = { Text("通话背景、语音模型") },
-+                        headlineContent = { Text("通话") },
-+                    )
-                     item(
-                         onClick = { navController.navigate(Screen.SettingMcp) },
-                         leadingContent = { Icon(HugeIcons.McpServer, null) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt
 new file mode 100644
 index 0000000..a348fce
@@ -25614,10 +25620,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..39f8106
+index 0000000..56a9e78
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,423 @@
+@@ -0,0 +1,435 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -25824,6 +25830,18 @@ index 0000000..39f8106
 +                            Switch(
 +                                checked = setting.enabled,
 +                                onCheckedChange = { update(setting.copy(enabled = it)) },
++                            )
++                        },
++                    )
++                    item(
++                        headlineContent = { Text("夜里变稀") },
++                        supportingContent = {
++                            Text("23 点到 7 点之间，把间隔拉长到 3~5 小时，不吵你睡觉")
++                        },
++                        trailingContent = {
++                            Switch(
++                                checked = setting.quietAtNight,
++                                onCheckedChange = { update(setting.copy(quietAtNight = it)) },
 +                            )
 +                        },
 +                    )
