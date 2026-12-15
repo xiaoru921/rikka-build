@@ -9318,7 +9318,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..7b329a9 100644
+index a18dd69..66765ed 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,17 @@ import androidx.compose.animation.fadeIn
@@ -9951,7 +9951,7 @@ index a18dd69..7b329a9 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -319,14 +696,73 @@ private fun MessagePartsBlock(
+@@ -319,14 +696,74 @@ private fun MessagePartsBlock(
              is MessagePartBlock.ThinkingBlock -> {
                  if (block.steps.isNotEmpty()) {
                      val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
@@ -9961,11 +9961,12 @@ index a18dd69..7b329a9 100644
 +                    // 卡片大小：改 density（不是 fontScale）——这样内边距、圆角、图标、
 +                    // 间距这些 dp 尺寸一起缩放，才是真的「卡片变大变小」。
 +                    // 字号由下面 reasoningFontSize 单独管。
-+                    // 整张卡等比缩放：density 乘倍率，dp 和 sp 一起变（字也跟着变大变小）
++                    // 卡片大小：density 乘倍率（dp 跟着缩：留白、行距、图标、圆角），
++                    // 同时 fontScale 除回去 → 字号不动。字大小由「思维链字号」单独管。
 +                    CompositionLocalProvider(
 +                        LocalDensity provides Density(
 +                            density = LocalDensity.current.density * reasonScale,
-+                            fontScale = LocalDensity.current.fontScale
++                            fontScale = LocalDensity.current.fontScale / reasonScale
 +                        )
 +                    ) {
 +                    // 思维链卡片完全跟随 AI 气泡：同一个圆角、同一圈边框、同一套底色
@@ -10027,7 +10028,7 @@ index a18dd69..7b329a9 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
-@@ -356,6 +792,8 @@ private fun MessagePartsBlock(
+@@ -356,6 +793,8 @@ private fun MessagePartsBlock(
                                  }
                              }
                          }
@@ -10036,7 +10037,7 @@ index a18dd69..7b329a9 100644
                      }
                  }
              }
-@@ -365,52 +803,158 @@ private fun MessagePartsBlock(
+@@ -365,52 +804,158 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -10230,7 +10231,7 @@ index a18dd69..7b329a9 100644
                                  }
                              }
                          }
-@@ -420,10 +964,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +965,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
