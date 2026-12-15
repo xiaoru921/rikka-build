@@ -10786,6 +10786,23 @@ index 0ebada4..68eea7f 100644
      ) {
          if (node.messages.size > 1) {
              val actionColor = MaterialTheme.colorScheme.onSurfaceVariant
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageCot.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageCot.kt
+index 28ccaab..7d74894 100644
+--- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageCot.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageCot.kt
+@@ -46,7 +46,11 @@ fun List<UIMessagePart>.groupMessageParts(): List<MessagePartBlock> {
+     this.fastForEachIndexed { index, part ->
+         when (part) {
+             is UIMessagePart.Reasoning -> {
+-                currentThinkingSteps.add(ThinkingStep.ReasoningStep(part))
++                // Gemini 用了工具之后会塞一个 thought=true 但 text 为空的「空思考」，
++                // 直接渲染就变成「思考了 0.0 秒」的空卡片——空的就不显示。
++                if (part.reasoning.isNotBlank()) {
++                    currentThinkingSteps.add(ThinkingStep.ReasoningStep(part))
++                }
+             }
+ 
+             is UIMessagePart.Tool -> {
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageNerdLine.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageNerdLine.kt
 index 7e6ad21..2f1dc4a 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessageNerdLine.kt
