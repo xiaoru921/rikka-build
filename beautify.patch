@@ -14875,10 +14875,10 @@ index f9383da..a77a839 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt
 new file mode 100644
-index 0000000..bf858bc
+index 0000000..5c1f4b4
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,511 @@
 +package me.rerere.rikkahub.ui.pages.chat
 +
 +import androidx.compose.animation.AnimatedVisibility
@@ -14897,6 +14897,7 @@ index 0000000..bf858bc
 +import androidx.compose.foundation.layout.fillMaxSize
 +import androidx.compose.foundation.layout.fillMaxWidth
 +import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.imePadding
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.layout.size
 +import androidx.compose.foundation.shape.CircleShape
@@ -14921,6 +14922,7 @@ index 0000000..bf858bc
 +import androidx.compose.ui.graphics.compositeOver
 +import androidx.compose.ui.layout.ContentScale
 +import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.text.style.TextOverflow
 +import androidx.compose.ui.unit.Dp
 +import androidx.compose.ui.unit.dp
 +import androidx.compose.ui.unit.sp
@@ -14961,6 +14963,9 @@ index 0000000..bf858bc
 +    }
 +
 +    if (state.phase == CallPhase.Idle) return
++
++    // 返回键 = 挂断（不然通话页挡着，退不出去）
++    androidx.activity.compose.BackHandler { vm.hangupCall() }
 +
 +    val connected = state.phase == CallPhase.Connected
 +
@@ -15091,6 +15096,18 @@ index 0000000..bf858bc
 +    val lastMsg = lastNode?.messages?.getOrNull(lastNode.selectIndex)
 +    val lastText = lastMsg?.parts?.filterIsInstance<UIMessagePart.Text>()?.joinToString("") { it.text }?.trim().orEmpty()
 +
++    // 我说的话（语音模式取实时转写，打字模式取最后一条我发的）
++    val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
++    val lastUserText = remember(conversation) {
++        val node = conversation.messageNodes.lastOrNull { node ->
++            !node.recalled && node.callNotice == null &&
++                node.messages.getOrNull(node.selectIndex)?.role == me.rerere.ai.core.MessageRole.USER
++        }
++        val m = node?.messages?.getOrNull(node.selectIndex) ?: return@remember ""
++        m.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
++    }
++    val myLine = if (state.mode == CallMode.VOICE) voiceState.transcript else lastUserText
++
 +    // 外语 → 自动翻成中文（只翻一次）
 +    val isForeign = lastText.isNotEmpty() && lastText.none { it.code in 0x4E00..0x9FFF }
 +    LaunchedEffect(lastMsg?.id) {
@@ -15103,25 +15120,52 @@ index 0000000..bf858bc
 +    // 打字模式
 +    var inputText by remember { mutableStateOf("") }
 +
-+    // 一个字一个字冒出来
++    // 打字模式：流式念——每出来完整一句就排进队列念（不等整条写完）
++    val tts = me.rerere.rikkahub.ui.context.LocalTTSState.current
++    val loading by vm.conversationJob.collectAsStateWithLifecycle()
++    var spokenId by remember { mutableStateOf<KotlinUuid?>(null) }
++    var spokenCount by remember { mutableIntStateOf(0) }
++    LaunchedEffect(lastText, loading, state.mode) {
++        if (state.mode != CallMode.TEXT || lastMsg == null) return@LaunchedEffect
++        if (lastMsg.id != spokenId) {
++            spokenId = lastMsg.id
++            spokenCount = 0
++        }
++        if (!tts.isAvailable.value) return@LaunchedEffect
++        val list = sentences
++        // 还在生成时，最后一句可能没写完 → 先不念
++        val ready = if (loading) (list.size - 1).coerceAtLeast(0) else list.size
++        while (spokenCount < ready) {
++            tts.speak(list[spokenCount], flush = spokenCount == 0)
++            spokenCount++
++        }
++    }
++
++    // 一次只显示一句：先拆句，再一句一句一个字一个字冒
++    val sentences = remember(lastText) { splitCallSentences(lastText) }
++    var sentenceIdx by remember { mutableIntStateOf(0) }
 +    var shown by remember { mutableIntStateOf(0) }
-+    LaunchedEffect(lastText) {
++    LaunchedEffect(sentences) {
++        sentenceIdx = 0
 +        shown = 0
-+        val total = lastText.length
-+        if (total == 0) return@LaunchedEffect
-+        val step = (total / 30).coerceAtLeast(1)
-+        var i = 0
-+        while (i < total) {
-+            i = (i + step).coerceAtMost(total)
-+            shown = i
-+            delay(55)
++        if (sentences.isEmpty()) return@LaunchedEffect
++        for (i in sentences.indices) {
++            sentenceIdx = i
++            shown = 0
++            val cur = sentences[i]
++            val step = (cur.length / 20).coerceAtLeast(1)
++            while (shown < cur.length) {
++                shown = (shown + step).coerceAtMost(cur.length)
++                delay(55)
++            }
++            delay(140)
 +        }
 +    }
 +
 +    Box(modifier = Modifier.fillMaxSize()) {
 +        CallBackground()
 +        Column(
-+            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
++            modifier = Modifier.fillMaxSize().imePadding().padding(horizontal = 24.dp),
 +            horizontalAlignment = Alignment.CenterHorizontally,
 +        ) {
 +            Spacer(Modifier.height(90.dp))
@@ -15131,29 +15175,51 @@ index 0000000..bf858bc
 +            Spacer(Modifier.height(6.dp))
 +            Text("通话中  $timerText", fontSize = 14.sp, color = Color(0xFF8092A6))
 +
-+            Spacer(Modifier.height(90.dp))
-+            Text(
-+                text = lastText.take(shown),
-+                fontSize = 20.sp,
-+                lineHeight = 30.sp,
-+                textAlign = TextAlign.Center,
-+                color = Color(0xFF35485E),
-+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-+            )
++            Spacer(Modifier.height(30.dp))
 +
-+            if (!translation.isNullOrBlank()) {
-+                Spacer(Modifier.height(10.dp))
-+                Text(
-+                    text = translation,
-+                    fontSize = 15.sp,
-+                    lineHeight = 22.sp,
-+                    textAlign = TextAlign.Center,
-+                    color = Color(0xFF90A4BA),
-+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-+                )
++            // 字幕区：占满中间剩下的高度，文字再长也不会把下面按钮挤走
++            Box(
++                modifier = Modifier.weight(1f).fillMaxWidth(),
++                contentAlignment = Alignment.Center,
++            ) {
++                Column(horizontalAlignment = Alignment.CenterHorizontally) {
++                    if (myLine.isNotBlank()) {
++                        Text(
++                            text = myLine,
++                            fontSize = 14.sp,
++                            lineHeight = 20.sp,
++                            textAlign = TextAlign.Center,
++                            color = Color(0xFF8FA6BC),
++                            maxLines = 2,
++                            overflow = TextOverflow.Ellipsis,
++                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
++                        )
++                    }
++                    Text(
++                        text = sentences.getOrNull(sentenceIdx)?.take(shown).orEmpty(),
++                        fontSize = 17.sp,
++                        lineHeight = 24.sp,
++                        textAlign = TextAlign.Center,
++                        color = Color(0xFF35485E),
++                        maxLines = 3,
++                        overflow = TextOverflow.Ellipsis,
++                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
++                    )
++                    if (!translation.isNullOrBlank()) {
++                        Spacer(Modifier.height(10.dp))
++                        Text(
++                            text = translation,
++                            fontSize = 13.sp,
++                            lineHeight = 18.sp,
++                            textAlign = TextAlign.Center,
++                            color = Color(0xFF90A4BA),
++                            maxLines = 2,
++                            overflow = TextOverflow.Ellipsis,
++                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
++                        )
++                    }
++                }
 +            }
-+
-+            Spacer(Modifier.height(16.dp))
 +
 +            if (state.mode == CallMode.TEXT) {
 +                Row(
@@ -15170,14 +15236,13 @@ index 0000000..bf858bc
 +                    TextButton(onClick = {
 +                        val t = inputText.trim()
 +                        if (t.isNotEmpty()) {
++                            tts.stop() // 打断：她插话了，先停
 +                            vm.handleMessageSend(listOf(UIMessagePart.Text(t)))
 +                            inputText = ""
 +                        }
 +                    }) { Text("发送") }
 +                }
 +            }
-+
-+            Spacer(Modifier.weight(1f))
 +
 +            Row(
 +                modifier = Modifier.fillMaxWidth(),
@@ -15287,12 +15352,44 @@ index 0000000..bf858bc
 +            }
 +        }
 +        else -> {
-+            // 跟聊天背景：直接用它，稍微糊一点、压一层淡白
-+            AssistantBackground(setting = settings, modifier = Modifier.fillMaxSize())
-+            Box(modifier = Modifier.fillMaxSize().background(Color(0xE6F7FBFF)))
++            // 跟聊天背景（颜色 / 图）—— 但要是**不透明**的，不能透出底下聊天页
++            val assistant = settings.getCurrentAssistant()
++            val bgColor = ds.chatBackgroundColor?.let { Color(it) } ?: Color(0xFFE9F3FC)
++            Box(modifier = Modifier.fillMaxSize().background(bgColor))
++            val bg = assistant.background
++            if (!bg.isNullOrBlank()) {
++                AsyncImage(
++                    model = bg,
++                    contentDescription = null,
++                    contentScale = ContentScale.Crop,
++                    modifier = Modifier.fillMaxSize(),
++                )
++                Box(modifier = Modifier.fillMaxSize().background(Color(0x66F7FBFF)))
++            }
 +        }
 +    }
 +}
++
++/** 把一段话拆成一句一句：按 。！？!?… 和换行分。 */
++private fun splitCallSentences(text: String): List<String> {
++    if (text.isBlank()) return emptyList()
++    val out = mutableListOf<String>()
++    val cur = StringBuilder()
++    for (ch in text) {
++        cur.append(ch)
++        val isEnd = ch in "。！？!?…\n"
++        if (isEnd) {
++            val s = cur.toString().trim()
++            if (s.isNotEmpty()) out.add(s)
++            cur.clear()
++        }
++    }
++    val rest = cur.toString().trim()
++    if (rest.isNotEmpty()) out.add(rest)
++    return out
++}
++
++typealias KotlinUuid = kotlin.uuid.Uuid
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallState.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallState.kt
 new file mode 100644
 index 0000000..c134d47
@@ -17085,7 +17182,7 @@ index 5460f45..32baf4d 100644
                  onClick = {
                      onClickMenu()
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
-index f86b1da..dffa888 100644
+index f86b1da..fa6851b 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
 @@ -13,6 +13,10 @@ import androidx.lifecycle.ViewModel
@@ -17099,7 +17196,7 @@ index f86b1da..dffa888 100644
  import kotlinx.coroutines.flow.SharedFlow
  import kotlinx.coroutines.flow.SharingStarted
  import kotlinx.coroutines.flow.StateFlow
-@@ -72,6 +76,79 @@ class ChatVM(
+@@ -72,6 +76,103 @@ class ChatVM(
          chatService.enqueueVoiceMessage(_conversationId, it)
      }
  
@@ -17107,6 +17204,8 @@ index f86b1da..dffa888 100644
 +    private val _call = MutableStateFlow(CallState())
 +    val call: StateFlow<CallState> = _call.asStateFlow()
 +    private var callAcceptJob: Job? = null
++    // 接通那一刻聊天里的节点数——挂断时删回到这里（通话不留在聊天里）
++    private var callBaseCount = -1
 +
 +    /** 我打给它：先「呼叫中」，一会儿它自己接。 */
 +    fun dialCall() {
@@ -17128,6 +17227,8 @@ index f86b1da..dffa888 100644
 +    /** 接听。 */
 +    fun acceptCall() {
 +        callAcceptJob?.cancel()
++        // 记下此刻聊天有几条：挂断时把通话期间进聊天的消息全撤掉
++        callBaseCount = conversation.value.messageNodes.size
 +        _call.update {
 +            if (it.phase == CallPhase.Connected) it
 +            else it.copy(phase = CallPhase.Connected, startedAt = System.currentTimeMillis())
@@ -17147,9 +17248,29 @@ index f86b1da..dffa888 100644
 +            st.phase == CallPhase.Outgoing -> "已取消通话"
 +            else -> "未接来电"
 +        }
++        val baseCount = callBaseCount
++        callBaseCount = -1
 +        _call.value = CallState(mode = st.mode)
 +        voiceSession.stop()
-+        appendCallNotice(notice)
++        runCatching { stopGeneration() }
++        viewModelScope.launch {
++            delay(250) // 等正在跑的那一轮停下来
++            val conv = conversation.value
++            // 通话不留在聊天里：删回接通那一刻的条数
++            val nodes = if (baseCount in 0..conv.messageNodes.size) {
++                conv.messageNodes.take(baseCount)
++            } else conv.messageNodes
++            val node = MessageNode(
++                messages = listOf(
++                    UIMessage(
++                        role = me.rerere.ai.core.MessageRole.USER,
++                        parts = listOf(UIMessagePart.Text("")),
++                    )
++                ),
++                callNotice = notice,
++            )
++            chatService.saveConversation(_conversationId, conv.copy(messageNodes = nodes + node))
++        }
 +    }
 +
 +    fun setCallMode(mode: CallMode) {
@@ -17179,7 +17300,7 @@ index f86b1da..dffa888 100644
      // 异步任务 (从ChatService获取，响应式)
      val conversationJob: StateFlow<Job?> =
          chatService
-@@ -204,11 +281,50 @@ class ChatVM(
+@@ -204,11 +305,50 @@ class ChatVM(
       * @param content 消息内容
       * @param answer 是否触发消息生成，如果为false，则仅添加消息到消息列表中
       */
