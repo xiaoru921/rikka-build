@@ -14875,10 +14875,10 @@ index f9383da..a77a839 100644
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt
 new file mode 100644
-index 0000000..5c1f4b4
+index 0000000..ad9ff89
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt
-@@ -0,0 +1,511 @@
+@@ -0,0 +1,513 @@
 +package me.rerere.rikkahub.ui.pages.chat
 +
 +import androidx.compose.animation.AnimatedVisibility
@@ -15120,9 +15120,13 @@ index 0000000..5c1f4b4
 +    // 打字模式
 +    var inputText by remember { mutableStateOf("") }
 +
++    // 一句一句拆好（字幕和念都用它）
++    val sentences = remember(lastText) { splitCallSentences(lastText) }
++
 +    // 打字模式：流式念——每出来完整一句就排进队列念（不等整条写完）
 +    val tts = me.rerere.rikkahub.ui.context.LocalTTSState.current
-+    val loading by vm.conversationJob.collectAsStateWithLifecycle()
++    val loadingJob by vm.conversationJob.collectAsStateWithLifecycle()
++    val loading = loadingJob != null
 +    var spokenId by remember { mutableStateOf<KotlinUuid?>(null) }
 +    var spokenCount by remember { mutableIntStateOf(0) }
 +    LaunchedEffect(lastText, loading, state.mode) {
@@ -15132,17 +15136,15 @@ index 0000000..5c1f4b4
 +            spokenCount = 0
 +        }
 +        if (!tts.isAvailable.value) return@LaunchedEffect
-+        val list = sentences
 +        // 还在生成时，最后一句可能没写完 → 先不念
-+        val ready = if (loading) (list.size - 1).coerceAtLeast(0) else list.size
++        val ready = if (loading) (sentences.size - 1).coerceAtLeast(0) else sentences.size
 +        while (spokenCount < ready) {
-+            tts.speak(list[spokenCount], flush = spokenCount == 0)
++            tts.speak(sentences[spokenCount], flushCalled = spokenCount == 0)
 +            spokenCount++
 +        }
 +    }
 +
-+    // 一次只显示一句：先拆句，再一句一句一个字一个字冒
-+    val sentences = remember(lastText) { splitCallSentences(lastText) }
++    // 一次只显示一句：一句一句一个字一个字冒
 +    var sentenceIdx by remember { mutableIntStateOf(0) }
 +    var shown by remember { mutableIntStateOf(0) }
 +    LaunchedEffect(sentences) {
