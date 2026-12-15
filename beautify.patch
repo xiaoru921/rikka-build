@@ -4721,10 +4721,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..909c516
+index 0000000..4eae533
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,530 @@
+@@ -0,0 +1,562 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -4785,6 +4785,8 @@ index 0000000..909c516
 +    val quietAtNight: Boolean = true,
 +    val nightMinIntervalMinutes: Int = 180,
 +    val nightMaxIntervalMinutes: Int = 300,
++    /** 天气城市（留空 = 不注入天气） */
++    val weatherCity: String = "",
 +) {
 +    fun normalized(): ProactiveMessageSetting {
 +        val lo = minIntervalMinutes.coerceIn(1, 24 * 60)
@@ -4821,8 +4823,11 @@ index 0000000..909c516
 +    private val chatService: ChatService,
 +    private val generationLoop: me.rerere.rikkahub.data.ai.GenerationLoop,
 +    private val chatToolFactory: me.rerere.rikkahub.data.ai.tools.ChatToolFactory,
++    private val httpClient: okhttp3.OkHttpClient,
 +) {
 +    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
++    // 心跳里它用 [NEXT:30] 预约的间隔（分钟）；null = 没用预约
++    private var pendingNextMinutes: Long? = null
 +    private var loopJob: Job? = null
 +
 +    private val _lastCheckAt = MutableStateFlow(0L)
@@ -4847,7 +4852,9 @@ index 0000000..909c516
 +                        } else if (System.currentTimeMillis() >= next) {
 +                            // 闹钟被系统吞了 → 兜底自己跑
 +                            tick()
-+                            scheduleNextAlarm(randomDelayMinutes(cfg))
++                            val override = pendingNextMinutes
++                            pendingNextMinutes = null
++                            scheduleNextAlarm(override ?: randomDelayMinutes(cfg))
 +                        }
 +                    }
 +                }.onFailure { Log.w(TAG, "beat failed", it) }
@@ -4889,7 +4896,9 @@ index 0000000..909c516
 +            Log.w(TAG, "alarm tick failed", it)
 +            _lastResult.value = "失败：${it.message}"
 +        }
-+        scheduleNextAlarm(randomDelayMinutes(cfg))
++        val override = pendingNextMinutes
++        pendingNextMinutes = null
++        scheduleNextAlarm(override ?: randomDelayMinutes(cfg))
 +    }
 +
 +    fun stop() {
@@ -4900,6 +4909,18 @@ index 0000000..909c516
 +    private fun currentSetting(): ProactiveMessageSetting =
 +        (me.rerere.rikkahub.data.repository.ProactiveStore.instance
 +            ?.setting?.value ?: ProactiveMessageSetting()).normalized()
++
++    /** 用 wttr.in 拉一句天气（免费、不用 key）；失败返回 null */
++    private suspend fun fetchWeather(city: String): String? = kotlinx.coroutines.withContext(Dispatchers.IO) {
++        runCatching {
++            val url = "https://wttr.in/" + java.net.URLEncoder.encode(city, "UTF-8") + "?format=%c%t%w&lang=zh"
++            val req = okhttp3.Request.Builder().url(url).header("User-Agent", "curl/8").build()
++            httpClient.newCall(req).execute().use { resp ->
++                if (!resp.isSuccessful) null
++                else resp.body?.string()?.trim()?.takeIf { it.isNotBlank() && !it.contains("<html", true) }
++            }
++        }.getOrNull()
++    }
 +
 +    private fun randomDelayMinutes(cfg: ProactiveMessageSetting): Long {
 +        val hour = java.time.LocalTime.now().hour
@@ -4950,7 +4971,8 @@ index 0000000..909c516
 +        val providerSetting = model.findProvider(settings.providers) ?: return null
 +        val provider = providerManager.getProviderByType(providerSetting)
 +
-+        val prompt = buildPrompt(gapMinutes)
++        val weatherText = cfg.weatherCity.takeIf { it.isNotBlank() }?.let { fetchWeather(it) }
++        val prompt = buildPrompt(gapMinutes, weatherText)
 +
 +        // 带上最近几条对话，它才知道你们在聊什么，不会说空话
 +        val history = target.messageNodes
@@ -5010,10 +5032,19 @@ index 0000000..909c516
 +            ?.trim()
 +            .orEmpty()
 +
++        // 自己预约：[NEXT:30] = 30 分钟后再来看她
++        val nextMatch = Regex("""\[NEXT:(\d+)]""").find(text)
++        pendingNextMinutes = nextMatch?.groupValues?.get(1)?.toLongOrNull()
++        val cleanText = if (nextMatch != null) text.replace(nextMatch.value, "").trim() else text
++        val cleanParts = if (nextMatch == null) lastAssistant?.parts else lastAssistant?.parts?.map { part ->
++            if (part is UIMessagePart.Text) part.copy(text = part.text.replace(nextMatch.value, "").trim()) else part
++        }
++
 +        // 5) 它不想说
-+        if (text.isBlank() || text.contains(ProactiveMessageSetting.MARK_PASS)) {
++        if (cleanText.isBlank() || cleanText.contains(ProactiveMessageSetting.MARK_PASS)) {
 +            val streak = readStamp(PASS_STREAK) + 1
 +            saveStamp(PASS_STREAK, streak)
++            pendingNextMinutes = null
 +            appendHeartbeat(false, "")
 +            _lastResult.value = "AI 选择不发（已连跳 $streak 次）"
 +            return null
@@ -5023,14 +5054,14 @@ index 0000000..909c516
 +        val newNode = UIMessage(
 +            role = MessageRole.ASSISTANT,
 +            // 把这一轮的工具调用也一起存下来（不然界面上看不到「调用工具」那几行）
-+            parts = lastAssistant?.parts ?: listOf(UIMessagePart.Text(text)),
++            parts = cleanParts ?: listOf(UIMessagePart.Text(cleanText)),
 +            // 填上模型：聊天页靠这个反查 model，没有它就不画头像和名字
 +            modelId = model.id,
 +        ).toMessageNode().copy(
 +            trigger = me.rerere.rikkahub.data.model.TriggerMeta(
 +                kind = "主动消息",
 +                prompt = systemPrompt + "\n\n" + prompt,
-+                content = text,
++                content = cleanText,
 +                at = System.currentTimeMillis(),
 +            )
 +        )
@@ -5044,9 +5075,9 @@ index 0000000..909c516
 +        }
 +
 +        _lastSentAt.value = System.currentTimeMillis()
-+        _lastResult.value = "已发送：$text"
++        _lastResult.value = "已发送：$cleanText"
 +        saveStamp(PASS_STREAK, 0)
-+        appendHeartbeat(true, text)
++        appendHeartbeat(true, cleanText)
 +        saveStamp(SENT_AT, _lastSentAt.value)
 +        saveStamp(CHECKED_AT, _lastCheckAt.value)
 +
@@ -5197,7 +5228,7 @@ index 0000000..909c516
 +        return readStamp(PASS_STREAK) >= limit
 +    }
 +
-+    private fun buildPrompt(gapMinutes: Int): String {
++    private fun buildPrompt(gapMinutes: Int, weather: String? = null): String {
 +        val now = java.time.LocalDateTime.now()
 +        val timeText = "%02d:%02d".format(now.hour, now.minute)
 +        val gapText = when {
@@ -5225,7 +5256,7 @@ index 0000000..909c516
 +            当前时间：$timeText（$weekdayCn）
 +            距离上次聊天：$gapText
 +            $sentText
-+            $logText
++            ${if (weather != null) "现在天气：$weather\n" else ""}$logText
 +            请根据以上，决定要不要主动找她说一句话。没什么好说的就回 [PASS]。
 +        """.trimIndent()
 +    }
@@ -5252,6 +5283,7 @@ index 0000000..909c516
 +            - 不要输出任何解释、思考过程或格式标记
 +            - 醒来第一件事：先用工具翻一翻（比如 list_memories 看最近记了什么；需要的话可以搜索），再决定要不要发
 +            - 最后只输出要发的那一句话（或 [PASS]）
++            - 想预约"过一会儿再来"：在末尾加 [NEXT:30]（数字是分钟；不加就按正常间隔）
 +        """.trimIndent()
 +    }
 +}
@@ -6119,10 +6151,10 @@ index 0000000..eda38db
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt b/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
-index cba723d..39fde93 100644
+index cba723d..ef54f6d 100644
 --- a/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/di/AppModule.kt
-@@ -27,6 +27,24 @@ val appModule = module {
+@@ -27,6 +27,25 @@ val appModule = module {
          AppEventBus()
      }
  
@@ -6141,13 +6173,14 @@ index cba723d..39fde93 100644
 +            chatService = get(),
 +            generationLoop = get(),
 +            chatToolFactory = get(),
++            httpClient = get(),
 +        )
 +    }
 +
      single {
          LocalTools(get(), get(), get(), get())
      }
-@@ -79,7 +97,9 @@ val appModule = module {
+@@ -79,7 +98,9 @@ val appModule = module {
  
      single {
          ChatToolFactory(
@@ -9224,7 +9257,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..490c4bc 100644
+index a18dd69..a87a735 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -7,12 +7,17 @@ import androidx.compose.animation.fadeIn
@@ -9857,7 +9890,7 @@ index a18dd69..490c4bc 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -319,14 +696,72 @@ private fun MessagePartsBlock(
+@@ -319,14 +696,74 @@ private fun MessagePartsBlock(
              is MessagePartBlock.ThinkingBlock -> {
                  if (block.steps.isNotEmpty()) {
                      val isReasoningOnlyBlock = block.steps.fastAll { it is ThinkingStep.ReasoningStep }
@@ -9867,10 +9900,12 @@ index a18dd69..490c4bc 100644
 +                    // 卡片大小：改 density（不是 fontScale）——这样内边距、圆角、图标、
 +                    // 间距这些 dp 尺寸一起缩放，才是真的「卡片变大变小」。
 +                    // 字号由下面 reasoningFontSize 单独管。
++                    // 字号也要抵掉：density 乘了倍率，fontScale 就除回去——
++                    // 这样 dp（卡片/内边距/圆角）跟着变，sp（文字）不变。
 +                    CompositionLocalProvider(
 +                        LocalDensity provides Density(
 +                            density = LocalDensity.current.density * reasonScale,
-+                            fontScale = LocalDensity.current.fontScale
++                            fontScale = LocalDensity.current.fontScale / reasonScale
 +                        )
 +                    ) {
 +                    // 思维链卡片完全跟随 AI 气泡：同一个圆角、同一圈边框、同一套底色
@@ -9918,9 +9953,9 @@ index a18dd69..490c4bc 100644
 +                                val base = LocalTextStyle.current
 +                                val cur = base.fontSize
 +                                val compensated = if (cur != TextUnit.Unspecified) {
-+                                    (cur.value / reasonScale + reasonFontSize).coerceIn(6f, 40f)
++                                    (cur.value + reasonFontSize).coerceIn(6f, 40f)
 +                                } else {
-+                                    (14f / reasonScale + reasonFontSize).coerceIn(6f, 40f)
++                                    (14f + reasonFontSize).coerceIn(6f, 40f)
 +                                }
 +                                if (reasonFontSize != 0 || cur != TextUnit.Unspecified) {
 +                                    base.copy(fontSize = compensated.sp)
@@ -9932,7 +9967,7 @@ index a18dd69..490c4bc 100644
                          when (step) {
                              is ThinkingStep.ReasoningStep -> {
                                  key(step.reasoning.createdAt) {
-@@ -356,6 +791,8 @@ private fun MessagePartsBlock(
+@@ -356,6 +793,8 @@ private fun MessagePartsBlock(
                                  }
                              }
                          }
@@ -9941,7 +9976,7 @@ index a18dd69..490c4bc 100644
                      }
                  }
              }
-@@ -365,52 +802,158 @@ private fun MessagePartsBlock(
+@@ -365,52 +804,158 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -10135,7 +10170,7 @@ index a18dd69..490c4bc 100644
                                  }
                              }
                          }
-@@ -420,10 +963,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +965,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
@@ -16262,7 +16297,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..0d8a2bf 100644
+index 6f7f137..0cc70a0 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -16364,7 +16399,7 @@ index 6f7f137..0d8a2bf 100644
      onClickSuggestion: (String) -> Unit,
      onTranslate: ((UIMessage, java.util.Locale) -> Unit)?,
      onClearTranslation: (UIMessage) -> Unit,
-@@ -312,11 +331,45 @@ private fun ChatListNormal(
+@@ -312,11 +331,47 @@ private fun ChatListNormal(
                      .hazeSource(state = hazeState)
                      .padding(top = innerPadding.calculateTopPadding()),
              ) {
@@ -16400,7 +16435,9 @@ index 6f7f137..0d8a2bf 100644
 +
                  Column {
 +                    // 「自动触发」分割线
-+                    node.trigger?.let { meta -> AutoTriggerDivider(meta) }
++                    node.trigger?.let { meta ->
++                        AutoTriggerDivider(meta, onDelete = { onDelete(node.currentMessage) })
++                    }
 +
 +                    if (node.recalled) {
 +                        RecalledNotice()
@@ -16410,7 +16447,7 @@ index 6f7f137..0d8a2bf 100644
                      ListSelectableItem(
                          key = node.id,
                          onSelectChange = {
-@@ -329,42 +382,61 @@ private fun ChatListNormal(
+@@ -329,42 +384,61 @@ private fun ChatListNormal(
                          selectedKeys = selectedItems,
                          enabled = selecting,
                      ) {
@@ -16508,7 +16545,7 @@ index 6f7f137..0d8a2bf 100644
                      }
                  }
              }
-@@ -603,6 +675,9 @@ private fun ChatListPreview(
+@@ -603,6 +677,9 @@ private fun ChatListPreview(
      onJumpToMessage: (Int) -> Unit
  ) {
      var searchQuery by remember { mutableStateOf("") }
@@ -16518,7 +16555,7 @@ index 6f7f137..0d8a2bf 100644
  
      // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
      val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-@@ -617,8 +692,9 @@ private fun ChatListPreview(
+@@ -617,8 +694,9 @@ private fun ChatListPreview(
      Column(
          modifier = Modifier
              .padding(top = innerPadding.calculateTopPadding())
@@ -16530,7 +16567,7 @@ index 6f7f137..0d8a2bf 100644
      ) {
          // 搜索框
          OutlinedTextField(
-@@ -673,9 +749,19 @@ private fun ChatListPreview(
+@@ -673,9 +751,19 @@ private fun ChatListPreview(
                          ),
                      horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                  ) {
@@ -16551,13 +16588,16 @@ index 6f7f137..0d8a2bf 100644
                      ) {
                          Row(
                              modifier = Modifier
-@@ -847,3 +933,81 @@ private fun BoxScope.MessageJumper(
+@@ -847,3 +935,92 @@ private fun BoxScope.MessageJumper(
          }
      }
  }
 +/** 「自动触发」分割线：两条消息之间一条线，中间小字可点开看详情。 */
 +@Composable
-+private fun AutoTriggerDivider(meta: me.rerere.rikkahub.data.model.TriggerMeta) {
++private fun AutoTriggerDivider(
++    meta: me.rerere.rikkahub.data.model.TriggerMeta,
++    onDelete: (() -> Unit)? = null,
++) {
 +    var showDetail by remember { mutableStateOf(false) }
 +
 +    Row(
@@ -16605,6 +16645,14 @@ index 6f7f137..0d8a2bf 100644
 +            confirmButton = {
 +                androidx.compose.material3.TextButton(onClick = { showDetail = false }) { Text("好") }
 +            },
++            dismissButton = if (onDelete != null) {
++                {
++                    androidx.compose.material3.TextButton(onClick = {
++                        showDetail = false
++                        onDelete()
++                    }) { Text("删除这条") }
++                }
++            } else null,
 +        )
 +    }
 +}
@@ -25747,10 +25795,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..27214ce
+index 0000000..7d07665
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,444 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -26101,6 +26149,14 @@ index 0000000..27214ce
 +                                            style = MaterialTheme.typography.bodySmall,
 +                                        )
 +                                    },
++                                    textStyle = MaterialTheme.typography.bodySmall,
++                                )
++                                OutlinedTextField(
++                                    value = setting.weatherCity,
++                                    onValueChange = { update(setting.copy(weatherCity = it)) },
++                                    modifier = Modifier.fillMaxWidth(),
++                                    singleLine = true,
++                                    label = { Text("天气城市（留空就不查天气）") },
 +                                    textStyle = MaterialTheme.typography.bodySmall,
 +                                )
 +                                Text(
