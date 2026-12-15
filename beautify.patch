@@ -3572,7 +3572,7 @@ index 205e822..309f34d 100644
  data class WebDavConfig(
      val url: String = "",
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt b/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt
-index 296fbdc..90db067 100644
+index 296fbdc..f626a25 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt
 @@ -38,7 +38,7 @@ import me.rerere.rikkahub.utils.JsonInstant
@@ -3580,21 +3580,22 @@ index 296fbdc..90db067 100644
          FolderEntity::class,
      ],
 -    version = 25,
-+    version = 28,
++    version = 29,
      autoMigrations = [
          AutoMigration(from = 1, to = 2),
          AutoMigration(from = 2, to = 3),
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabaseFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabaseFactory.kt
-index 5433d42..a0edbc8 100644
+index 5433d42..f6133b4 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabaseFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabaseFactory.kt
-@@ -10,13 +10,19 @@ import me.rerere.rikkahub.data.db.migrations.Migration_11_12
+@@ -10,13 +10,20 @@ import me.rerere.rikkahub.data.db.migrations.Migration_11_12
  import me.rerere.rikkahub.data.db.migrations.Migration_13_14
  import me.rerere.rikkahub.data.db.migrations.Migration_14_15
  import me.rerere.rikkahub.data.db.migrations.Migration_15_16
 +import me.rerere.rikkahub.data.db.migrations.Migration_25_26
 +import me.rerere.rikkahub.data.db.migrations.Migration_26_27
 +import me.rerere.rikkahub.data.db.migrations.Migration_27_28
++import me.rerere.rikkahub.data.db.migrations.Migration_28_29
  
  /** Shared schema, migrations and extensions for the app and staged backup validation. */
  internal object AppDatabaseFactory {
@@ -3604,7 +3605,7 @@ index 5433d42..a0edbc8 100644
 -            .addMigrations(Migration_6_7, Migration_11_12, Migration_13_14, Migration_14_15, Migration_15_16)
 +            .addMigrations(
 +                Migration_6_7, Migration_11_12, Migration_13_14, Migration_14_15,
-+                Migration_15_16, Migration_25_26, Migration_26_27, Migration_27_28
++                Migration_15_16, Migration_25_26, Migration_26_27, Migration_27_28, Migration_28_29
 +            )
              .addCallback(object : RoomDatabase.Callback() {
                  override fun onOpen(db: SupportSQLiteDatabase) {
@@ -3628,10 +3629,10 @@ index ef590b7..2a2b8c8 100644
 +    val contextStartHistory: String = "",
  )
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/entity/MessageNodeEntity.kt b/app/src/main/java/me/rerere/rikkahub/data/db/entity/MessageNodeEntity.kt
-index 6f0ba7f..c6088d5 100644
+index 6f0ba7f..b43b18e 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/db/entity/MessageNodeEntity.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/db/entity/MessageNodeEntity.kt
-@@ -28,5 +28,11 @@ data class MessageNodeEntity(
+@@ -28,5 +28,14 @@ data class MessageNodeEntity(
      @ColumnInfo("messages")
      val messages: String,  // JSON serialized List<UIMessage>
      @ColumnInfo("select_index")
@@ -3642,7 +3643,10 @@ index 6f0ba7f..c6088d5 100644
 +    val recalled: Boolean = false,
 +    /** 自动触发元信息（JSON），空 = 普通消息 */
 +    @ColumnInfo("trigger", defaultValue = "")
-+    val trigger: String = ""
++    val trigger: String = "",
++    /** 通话记录灰字（空 = 不是通话提示） */
++    @ColumnInfo("call_notice", defaultValue = "")
++    val callNotice: String = ""
  )
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_25_26.kt b/app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_25_26.kt
 new file mode 100644
@@ -3733,6 +3737,29 @@ index 0000000..a316930
 +        Log.i(TAG, "migrate: add message_node.recalled / trigger")
 +        db.execSQL("ALTER TABLE message_node ADD COLUMN recalled INTEGER NOT NULL DEFAULT 0")
 +        db.execSQL("ALTER TABLE message_node ADD COLUMN trigger TEXT NOT NULL DEFAULT ''")
++    }
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_28_29.kt b/app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_28_29.kt
+new file mode 100644
+index 0000000..7071dc5
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/db/migrations/Migration_28_29.kt
+@@ -0,0 +1,17 @@
++package me.rerere.rikkahub.data.db.migrations
++
++import android.util.Log
++import androidx.room.migration.Migration
++import androidx.sqlite.db.SupportSQLiteDatabase
++
++private const val TAG = "Migration_28_29"
++
++/**
++ * 28 → 29：消息节点多一列 `call_notice` —— 通话结束那条灰字（像撤回一样）存这里。
++ */
++val Migration_28_29 = object : Migration(28, 29) {
++    override fun migrate(db: SupportSQLiteDatabase) {
++        Log.i(TAG, "migrate: add message_node.call_notice")
++        db.execSQL("ALTER TABLE message_node ADD COLUMN call_notice TEXT NOT NULL DEFAULT ''")
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/files/DecorImageStore.kt b/app/src/main/java/me/rerere/rikkahub/data/files/DecorImageStore.kt
@@ -4028,7 +4055,7 @@ index e49be76..54881f9 100644
 +    return text.substring(1, lastSlash)
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt b/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
-index 10a261e..adfeca0 100644
+index 10a261e..682c81e 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/model/Conversation.kt
 @@ -31,6 +31,13 @@ data class Conversation(
@@ -4119,7 +4146,7 @@ index 10a261e..adfeca0 100644
  @Serializable
  data class MessageNode(
      val id: Uuid = Uuid.random(),
-@@ -112,6 +170,10 @@ data class MessageNode(
+@@ -112,6 +170,12 @@ data class MessageNode(
      val selectIndex: Int = 0,
      @Transient
      val isFavorite: Boolean = false,
@@ -4127,6 +4154,8 @@ index 10a261e..adfeca0 100644
 +    val trigger: TriggerMeta? = null,
 +    /** true 表示这条已经被撤回，只显示一行灰字提示 */
 +    val recalled: Boolean = false,
++    /** 非空表示这是一条「通话记录」灰字提示（如「通话结束 · 00:32」） */
++    val callNotice: String? = null,
  ) {
      val currentMessage get() = if (messages.isEmpty() || selectIndex !in messages.indices) {
          throw IllegalStateException("MessageNode has no valid current message: messages.size=${messages.size}, selectIndex=$selectIndex")
@@ -4437,7 +4466,7 @@ index 0000000..d720cb7
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt
-index d2f2753..465aa37 100644
+index d2f2753..d05781b 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/repository/ConversationRepository.kt
 @@ -22,6 +22,7 @@ import me.rerere.rikkahub.data.db.entity.MessageNodeEntity
@@ -4469,26 +4498,28 @@ index d2f2753..465aa37 100644
          )
      }
  
-@@ -465,7 +473,11 @@ class ConversationRepository(
+@@ -465,7 +473,12 @@ class ConversationRepository(
                              id = nodeId,
                              messages = messages,
                              selectIndex = entity.selectIndex,
 -                            isFavorite = favoriteNodeIds.contains(nodeId)
 +                            isFavorite = favoriteNodeIds.contains(nodeId),
 +                            recalled = entity.recalled,
++                            callNotice = entity.callNotice.takeIf { it.isNotBlank() },
 +                            trigger = entity.trigger.takeIf { it.isNotBlank() }?.let {
 +                                runCatching { JsonInstant.decodeFromString(TriggerMeta.serializer(), it) }.getOrNull()
 +                            },
                          )
                      )
                  }
-@@ -482,7 +494,9 @@ class ConversationRepository(
+@@ -482,7 +495,10 @@ class ConversationRepository(
                  conversationId = conversationId,
                  nodeIndex = index,
                  messages = JsonInstant.encodeToString(node.messages),
 -                selectIndex = node.selectIndex
 +                selectIndex = node.selectIndex,
 +                recalled = node.recalled,
++                callNotice = node.callNotice ?: "",
 +                trigger = node.trigger?.let { JsonInstant.encodeToString(TriggerMeta.serializer(), it) } ?: "",
              )
          }
@@ -14822,6 +14853,353 @@ index f9383da..a77a839 100644
      }
  }
  
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt
+new file mode 100644
+index 0000000..0ddf918
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallOverlay.kt
+@@ -0,0 +1,320 @@
++package me.rerere.rikkahub.ui.pages.chat
++
++import androidx.compose.animation.AnimatedVisibility
++import androidx.compose.animation.fadeIn
++import androidx.compose.animation.fadeOut
++import androidx.compose.animation.slideInVertically
++import androidx.compose.animation.slideOutVertically
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.Icon
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableLongStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Brush
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.layout.ContentScale
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import coil3.compose.AsyncImage
++import kotlinx.coroutines.delay
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.hugeicons.HugeIcons
++import me.rerere.hugeicons.stroke.Cancel01
++import me.rerere.hugeicons.stroke.Mic01
++import me.rerere.rikkahub.data.datastore.getCurrentAssistant
++import me.rerere.rikkahub.data.model.Avatar
++import me.rerere.rikkahub.ui.context.LocalSettings
++
++/**
++ * 通话浮层：半屏来电/去电 → 接通变全屏通话页。
++ *
++ * @param onStartVoice 接通后要开语音会话时，由 ChatPage 传进来（复用现有语音模式那套）
++ */
++@Composable
++fun CallOverlay(
++    vm: ChatVM,
++    onStartVoice: () -> Unit,
++) {
++    val state by vm.call.collectAsStateWithLifecycle()
++    val settings = LocalSettings.current
++    val assistant = settings.getCurrentAssistant()
++    val conversation by vm.conversation.collectAsStateWithLifecycle()
++
++    if (state.phase == CallPhase.Idle) return
++
++    val connected = state.phase == CallPhase.Connected
++
++    // 接通 + 语音模式 → 开语音；切到打字 / 挂断 → 停语音
++    LaunchedEffect(connected, state.mode) {
++        if (connected && state.mode == CallMode.VOICE) {
++            onStartVoice()
++        } else {
++            vm.voiceSession.stop()
++        }
++    }
++
++    // 通话计时
++    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
++    LaunchedEffect(connected) {
++        while (connected) {
++            now = System.currentTimeMillis()
++            delay(500)
++        }
++    }
++    val elapsedSec = if (state.startedAt > 0) ((now - state.startedAt) / 1000).coerceAtLeast(0) else 0
++    val timerText = "%02d:%02d".format(elapsedSec / 60, elapsedSec % 60)
++
++    Box(modifier = Modifier.fillMaxSize()) {
++        // ---- 半屏：来电 / 去电 ----
++        AnimatedVisibility(
++            visible = !connected,
++            enter = fadeIn() + slideInVertically { it / 3 },
++            exit = fadeOut() + slideOutVertically { it / 3 },
++        ) {
++            Box(
++                modifier = Modifier
++                    .fillMaxSize()
++                    .background(Color.Black.copy(alpha = 0.35f))
++                    .clickable(
++                        interactionSource = remember { MutableInteractionSource() },
++                        indication = null,
++                    ) { },
++                contentAlignment = Alignment.BottomCenter,
++            ) {
++                Column(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
++                        .background(Color.White)
++                        .padding(top = 12.dp, bottom = 36.dp),
++                    horizontalAlignment = Alignment.CenterHorizontally,
++                ) {
++                    Box(
++                        modifier = Modifier
++                            .size(40.dp, 4.dp)
++                            .clip(RoundedCornerShape(2.dp))
++                            .background(Color(0xFFD2E0EE)),
++                    )
++                    Spacer(Modifier.height(24.dp))
++                    CallAvatar(assistant.avatar, assistant.name, 96.dp)
++                    Spacer(Modifier.height(14.dp))
++                    Text(
++                        text = assistant.name.ifBlank { "它" },
++                        fontSize = 26.sp,
++                        color = Color(0xFF3A485C),
++                    )
++                    Spacer(Modifier.height(6.dp))
++                    Text(
++                        text = if (state.phase == CallPhase.Incoming) "来电中…" else "正在呼叫…",
++                        fontSize = 15.sp,
++                        color = Color(0xFF8092A6),
++                    )
++                    Spacer(Modifier.height(36.dp))
++                    Row(
++                        modifier = Modifier.fillMaxWidth(),
++                        horizontalArrangement = Arrangement.SpaceEvenly,
++                        verticalAlignment = Alignment.CenterVertically,
++                    ) {
++                        CircleButton(
++                            color = Color(0xFFFF6B6B),
++                            onClick = { vm.hangupCall() },
++                        ) {
++                            Icon(Cancel01, null, tint = Color.White, modifier = Modifier.size(30.dp))
++                        }
++                        if (state.phase == CallPhase.Incoming) {
++                            CircleButton(
++                                color = Color(0xFF4CD07D),
++                                onClick = { vm.acceptCall() },
++                            ) {
++                                Icon(Mic01, null, tint = Color.White, modifier = Modifier.size(28.dp))
++                            }
++                        }
++                    }
++                }
++            }
++        }
++
++        // ---- 全屏：通话页 ----
++        AnimatedVisibility(
++            visible = connected,
++            enter = fadeIn() + slideInVertically { it / 4 },
++            exit = fadeOut() + slideOutVertically { it / 4 },
++        ) {
++            CallScreen(
++                vm = vm,
++                state = state,
++                timerText = timerText,
++                avatar = assistant.avatar,
++                name = assistant.name.ifBlank { "它" },
++                conversation = conversation,
++            )
++        }
++    }
++}
++
++@Composable
++private fun CallScreen(
++    vm: ChatVM,
++    state: CallState,
++    timerText: String,
++    avatar: Avatar,
++    name: String,
++    conversation: me.rerere.rikkahub.data.model.Conversation,
++) {
++    // 最后一条 AI 说的话 → 字幕
++    val lastText = remember(conversation) {
++        val node = conversation.messageNodes.lastOrNull { node ->
++            !node.recalled && node.callNotice == null &&
++                node.messages.getOrNull(node.selectIndex)?.role == me.rerere.ai.core.MessageRole.ASSISTANT
++        }
++        val msg = node?.messages?.getOrNull(node.selectIndex) ?: return@remember ""
++        msg.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
++    }
++
++    // 一个字一个字冒出来
++    var shown by remember { mutableIntStateOf(0) }
++    LaunchedEffect(lastText) {
++        shown = 0
++        val total = lastText.length
++        if (total == 0) return@LaunchedEffect
++        val step = (total / 30).coerceAtLeast(1)
++        var i = 0
++        while (i < total) {
++            i = (i + step).coerceAtMost(total)
++            shown = i
++            delay(55)
++        }
++    }
++
++    Box(
++        modifier = Modifier
++            .fillMaxSize()
++            .background(
++                Brush.verticalGradient(
++                    listOf(Color(0xFFE3F0FC), Color(0xFFFBFDFF))
++                )
++            ),
++    ) {
++        Column(
++            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
++            horizontalAlignment = Alignment.CenterHorizontally,
++        ) {
++            Spacer(Modifier.height(90.dp))
++            CallAvatar(avatar, name, 120.dp)
++            Spacer(Modifier.height(16.dp))
++            Text(name, fontSize = 26.sp, color = Color(0xFF3A485C))
++            Spacer(Modifier.height(6.dp))
++            Text("通话中  $timerText", fontSize = 14.sp, color = Color(0xFF8092A6))
++
++            Spacer(Modifier.height(90.dp))
++            Text(
++                text = lastText.take(shown),
++                fontSize = 20.sp,
++                lineHeight = 30.sp,
++                textAlign = TextAlign.Center,
++                color = Color(0xFF35485E),
++                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
++            )
++
++            Spacer(Modifier.weight(1f))
++
++            Row(
++                modifier = Modifier.fillMaxWidth(),
++                horizontalArrangement = Arrangement.SpaceEvenly,
++                verticalAlignment = Alignment.CenterVertically,
++            ) {
++                CircleButton(color = Color.White, onClick = {
++                    vm.setCallMode(if (state.mode == CallMode.VOICE) CallMode.TEXT else CallMode.VOICE)
++                }) {
++                    if (state.mode == CallMode.VOICE) {
++                        Icon(Mic01, null, tint = Color(0xFF6E8298), modifier = Modifier.size(26.dp))
++                    } else {
++                        Text("⌨", fontSize = 22.sp, color = Color(0xFF6E8298))
++                    }
++                }
++                CircleButton(color = Color(0xFFFF6B6B), onClick = { vm.hangupCall() }) {
++                    Icon(Cancel01, null, tint = Color.White, modifier = Modifier.size(34.dp))
++                }
++                CircleButton(color = Color.White, onClick = { vm.toggleCallMute() }) {
++                    Icon(
++                        Mic01, null,
++                        tint = if (state.muted) Color(0xFFFF6B6B) else Color(0xFF6E8298),
++                        modifier = Modifier.size(26.dp),
++                    )
++                }
++            }
++            Spacer(Modifier.height(40.dp))
++        }
++    }
++}
++
++@Composable
++private fun CircleButton(
++    color: Color,
++    onClick: () -> Unit,
++    content: @Composable () -> Unit,
++) {
++    Box(
++        modifier = Modifier
++            .size(72.dp)
++            .clip(CircleShape)
++            .background(color)
++            .clickable { onClick() },
++        contentAlignment = Alignment.Center,
++    ) {
++        content()
++    }
++}
++
++@Composable
++private fun CallAvatar(avatar: Avatar, name: String, size: Dp) {
++    Box(
++        modifier = Modifier
++            .size(size)
++            .clip(CircleShape)
++            .background(Color(0xFFDCE9F7)),
++        contentAlignment = Alignment.Center,
++    ) {
++        when (avatar) {
++            is Avatar.Image -> AsyncImage(
++                model = avatar.url,
++                contentDescription = null,
++                contentScale = ContentScale.Crop,
++                modifier = Modifier.fillMaxSize(),
++            )
++
++            is Avatar.Emoji -> Text(avatar.content, fontSize = (size.value * 0.45f).sp)
++
++            else -> Text(
++                text = name.take(1),
++                fontSize = (size.value * 0.4f).sp,
++                color = Color(0xFF4A6A8A),
++            )
++        }
++    }
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallState.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallState.kt
+new file mode 100644
+index 0000000..c134d47
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/CallState.kt
+@@ -0,0 +1,15 @@
++package me.rerere.rikkahub.ui.pages.chat
++
++/** 通话阶段：没在打 / 我打给它（等它接）/ 它打给我（等我接）/ 已接通 */
++enum class CallPhase { Idle, Outgoing, Incoming, Connected }
++
++/** 通话时用哪种方式：说话（语音）/ 打字（文字） */
++enum class CallMode { VOICE, TEXT }
++
++data class CallState(
++    val phase: CallPhase = CallPhase.Idle,
++    val mode: CallMode = CallMode.VOICE,
++    /** 接通时刻（ms）；0 = 还没接通 */
++    val startedAt: Long = 0L,
++    val muted: Boolean = false,
++)
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatDrawer.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatDrawer.kt
 index 86fcdcf..150eff6 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatDrawer.kt
@@ -15516,7 +15894,7 @@ index 86fcdcf..150eff6 100644
              .clip(CircleShape)
              .combinedClickable(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
-index 6f7f137..1363bff 100644
+index 6f7f137..c3864e1 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatList.kt
 @@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.Arrangement
@@ -15609,7 +15987,7 @@ index 6f7f137..1363bff 100644
      onClickSuggestion: (String) -> Unit,
      onTranslate: ((UIMessage, java.util.Locale) -> Unit)?,
      onClearTranslation: (UIMessage) -> Unit,
-@@ -312,11 +329,42 @@ private fun ChatListNormal(
+@@ -312,11 +329,45 @@ private fun ChatListNormal(
                      .hazeSource(state = hazeState)
                      .padding(top = innerPadding.calculateTopPadding()),
              ) {
@@ -15633,6 +16011,7 @@ index 6f7f137..1363bff 100644
 +                val nextNode = conversation.messageNodes.getOrNull(index + 1)
 +                fun sameGroup(a: me.rerere.rikkahub.data.model.MessageNode, b: me.rerere.rikkahub.data.model.MessageNode): Boolean {
 +                    if (a.recalled || b.recalled) return false
++                    if (a.callNotice != null || b.callNotice != null) return false
 +                    if (b.trigger != null) return false
 +                    if (a.currentMessage.role != b.currentMessage.role) return false
 +                    val gap = b.currentMessage.createdAt.toInstant(tz).toEpochMilliseconds() -
@@ -15648,11 +16027,13 @@ index 6f7f137..1363bff 100644
 +
 +                    if (node.recalled) {
 +                        RecalledNotice()
++                    } else if (node.callNotice != null) {
++                        CallNotice(node.callNotice)
 +                    } else {
                      ListSelectableItem(
                          key = node.id,
                          onSelectChange = {
-@@ -329,42 +377,61 @@ private fun ChatListNormal(
+@@ -329,42 +380,61 @@ private fun ChatListNormal(
                          selectedKeys = selectedItems,
                          enabled = selecting,
                      ) {
@@ -15750,7 +16131,7 @@ index 6f7f137..1363bff 100644
                      }
                  }
              }
-@@ -603,6 +670,9 @@ private fun ChatListPreview(
+@@ -603,6 +673,9 @@ private fun ChatListPreview(
      onJumpToMessage: (Int) -> Unit
  ) {
      var searchQuery by remember { mutableStateOf("") }
@@ -15760,7 +16141,7 @@ index 6f7f137..1363bff 100644
  
      // 过滤消息，同时保留原始 index 避免后续 O(n) indexOf 查找
      val filteredMessages = remember(conversation.messageNodes, searchQuery) {
-@@ -617,8 +687,9 @@ private fun ChatListPreview(
+@@ -617,8 +690,9 @@ private fun ChatListPreview(
      Column(
          modifier = Modifier
              .padding(top = innerPadding.calculateTopPadding())
@@ -15772,7 +16153,7 @@ index 6f7f137..1363bff 100644
      ) {
          // 搜索框
          OutlinedTextField(
-@@ -673,9 +744,19 @@ private fun ChatListPreview(
+@@ -673,9 +747,19 @@ private fun ChatListPreview(
                          ),
                      horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
                  ) {
@@ -15793,7 +16174,7 @@ index 6f7f137..1363bff 100644
                      ) {
                          Row(
                              modifier = Modifier
-@@ -847,3 +928,66 @@ private fun BoxScope.MessageJumper(
+@@ -847,3 +931,78 @@ private fun BoxScope.MessageJumper(
          }
      }
  }
@@ -15850,6 +16231,18 @@ index 6f7f137..1363bff 100644
 +
 +/** 撤回提示：一条灰字「你撤回了一条消息」，没有重新编辑。 */
 +@Composable
++private fun CallNotice(text: String) {
++    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
++        Text(
++            text = text,
++            style = MaterialTheme.typography.labelSmall,
++            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
++            modifier = Modifier.padding(vertical = 6.dp),
++        )
++    }
++}
++
++@Composable
 +private fun RecalledNotice() {
 +    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
 +        Text(
@@ -15861,7 +16254,7 @@ index 6f7f137..1363bff 100644
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-index 5460f45..97747c5 100644
+index 5460f45..e8ee7a8 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 @@ -2,9 +2,11 @@ package me.rerere.rikkahub.ui.pages.chat
@@ -16349,15 +16742,15 @@ index 5460f45..97747c5 100644
 +                    },
 +                    onClearTranslation = { message ->
 +                        vm.clearTranslationField(message.id)
-+                    },
+                     },
+-                    onMoreClick = {
+-                        showFilesSheet = true
 +                    onJumpToMessage = { index ->
 +                        previewMode = false
 +                        scope.launch {
 +                            chatListState.requestScrollToItem(index)
 +                        }
-                     },
--                    onMoreClick = {
--                        showFilesSheet = true
++                    },
 +                    onToolApproval = { toolCallId, approved, reason ->
 +                        vm.handleToolApproval(toolCallId, approved, reason)
 +                    },
@@ -16467,7 +16860,7 @@ index 5460f45..97747c5 100644
              )
          }
  
-@@ -531,10 +613,13 @@ private fun ChatPageContent(
+@@ -531,10 +613,15 @@ private fun ChatPageContent(
                  vm = vm,
                  attachmentPickerActions = attachmentPickerActions,
                  onStartVoiceMode = onStartVoiceMode,
@@ -16476,12 +16869,15 @@ index 5460f45..97747c5 100644
                  onDismiss = { showFilesSheet = false },
              )
          }
-     }
+-    }
++    
++            CallOverlay(vm = vm, onStartVoice = onStartVoiceMode)
++        }
 +        }
  }
  
  @Composable
-@@ -546,6 +631,9 @@ private fun ChatFilesPickerSheet(
+@@ -546,6 +633,9 @@ private fun ChatFilesPickerSheet(
      vm: ChatVM,
      attachmentPickerActions: ChatAttachmentPickerActions,
      onStartVoiceMode: () -> Unit,
@@ -16491,7 +16887,7 @@ index 5460f45..97747c5 100644
      onDismiss: () -> Unit,
  ) {
      val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-@@ -593,6 +681,8 @@ private fun ChatFilesPickerSheet(
+@@ -593,6 +683,8 @@ private fun ChatFilesPickerSheet(
                  vm.updateConversation(it)
                  vm.saveConversationAsync()
              },
@@ -16500,7 +16896,7 @@ index 5460f45..97747c5 100644
              showInjectionSheet = showInjectionSheet,
              onShowInjectionSheetChange = { showInjectionSheet = it },
              showCompressDialog = showCompressDialog,
-@@ -622,6 +712,7 @@ private fun ChatFilesPickerSheet(
+@@ -622,6 +714,7 @@ private fun ChatFilesPickerSheet(
  private fun TopBar(
      settings: Settings,
      conversation: Conversation,
@@ -16508,7 +16904,7 @@ index 5460f45..97747c5 100644
      drawerState: DrawerState,
      bigScreen: Boolean,
      previewMode: Boolean,
-@@ -636,6 +727,16 @@ private fun TopBar(
+@@ -636,6 +729,16 @@ private fun TopBar(
      }
  
      TopAppBar(
@@ -16525,7 +16921,7 @@ index 5460f45..97747c5 100644
          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
          navigationIcon = {
              if (!bigScreen) {
-@@ -660,6 +761,8 @@ private fun TopBar(
+@@ -660,6 +763,8 @@ private fun TopBar(
                  },
                  color = Color.Transparent,
              ) {
@@ -16534,7 +16930,7 @@ index 5460f45..97747c5 100644
                  Column {
                      val assistant = settings.getCurrentAssistant()
                      val model = settings.getCurrentChatModel()
-@@ -667,7 +770,7 @@ private fun TopBar(
+@@ -667,7 +772,7 @@ private fun TopBar(
                      Text(
                          text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                          maxLines = 1,
@@ -16543,7 +16939,7 @@ index 5460f45..97747c5 100644
                          overflow = TextOverflow.Ellipsis,
                      )
                      if (model != null && provider != null) {
-@@ -676,9 +779,7 @@ private fun TopBar(
+@@ -676,15 +781,20 @@ private fun TopBar(
                              overflow = TextOverflow.Ellipsis,
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
@@ -16554,19 +16950,115 @@ index 5460f45..97747c5 100644
                          )
                      }
                  }
+             }
+         },
+         actions = {
++            // 打电话：点一下弹半屏来电/去电窗
++            IconButton(
++                onClick = { vm.dialCall() }
++            ) {
++                Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_phone_call), "打电话")
++            }
++
+             IconButton(
+                 onClick = {
+                     onClickMenu()
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
-index f86b1da..7e1b487 100644
+index f86b1da..dffa888 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatVM.kt
-@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
+@@ -13,6 +13,10 @@ import androidx.lifecycle.ViewModel
  import androidx.lifecycle.viewModelScope
  import com.google.firebase.analytics.FirebaseAnalytics
  import kotlinx.coroutines.Job
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.delay
  import kotlinx.coroutines.flow.SharedFlow
  import kotlinx.coroutines.flow.SharingStarted
  import kotlinx.coroutines.flow.StateFlow
-@@ -204,11 +205,50 @@ class ChatVM(
+@@ -72,6 +76,79 @@ class ChatVM(
+         chatService.enqueueVoiceMessage(_conversationId, it)
+     }
+ 
++    // ---- 通话 ----
++    private val _call = MutableStateFlow(CallState())
++    val call: StateFlow<CallState> = _call.asStateFlow()
++    private var callAcceptJob: Job? = null
++
++    /** 我打给它：先「呼叫中」，一会儿它自己接。 */
++    fun dialCall() {
++        if (_call.value.phase != CallPhase.Idle) return
++        _call.update { CallState(phase = CallPhase.Outgoing, mode = it.mode) }
++        callAcceptJob?.cancel()
++        callAcceptJob = viewModelScope.launch {
++            delay(1800)
++            if (_call.value.phase == CallPhase.Outgoing) acceptCall()
++        }
++    }
++
++    /** 它打给我（来电）。 */
++    fun incomingCall() {
++        if (_call.value.phase != CallPhase.Idle) return
++        _call.update { CallState(phase = CallPhase.Incoming, mode = it.mode) }
++    }
++
++    /** 接听。 */
++    fun acceptCall() {
++        callAcceptJob?.cancel()
++        _call.update {
++            if (it.phase == CallPhase.Connected) it
++            else it.copy(phase = CallPhase.Connected, startedAt = System.currentTimeMillis())
++        }
++    }
++
++    /** 挂断 / 取消 / 拒接。 */
++    fun hangupCall() {
++        callAcceptJob?.cancel()
++        val st = _call.value
++        if (st.phase == CallPhase.Idle) return
++        val notice = when {
++            st.phase == CallPhase.Connected -> {
++                val sec = ((System.currentTimeMillis() - st.startedAt) / 1000).coerceAtLeast(0)
++                "通话结束 · " + "%02d:%02d".format(sec / 60, sec % 60)
++            }
++            st.phase == CallPhase.Outgoing -> "已取消通话"
++            else -> "未接来电"
++        }
++        _call.value = CallState(mode = st.mode)
++        voiceSession.stop()
++        appendCallNotice(notice)
++    }
++
++    fun setCallMode(mode: CallMode) {
++        _call.update { it.copy(mode = mode) }
++    }
++
++    fun toggleCallMute() {
++        _call.update { it.copy(muted = !it.muted) }
++    }
++
++    private fun appendCallNotice(text: String) {
++        viewModelScope.launch {
++            val conv = conversation.value
++            val node = MessageNode(
++                messages = listOf(
++                    UIMessage(
++                        role = me.rerere.ai.core.MessageRole.USER,
++                        parts = listOf(UIMessagePart.Text("")),
++                    )
++                ),
++                callNotice = text,
++            )
++            chatService.saveConversation(_conversationId, conv.copy(messageNodes = conv.messageNodes + node))
++        }
++    }
++
+     // 异步任务 (从ChatService获取，响应式)
+     val conversationJob: StateFlow<Job?> =
+         chatService
+@@ -204,11 +281,50 @@ class ChatVM(
       * @param content 消息内容
       * @param answer 是否触发消息生成，如果为false，则仅添加消息到消息列表中
       */
@@ -27959,6 +28451,22 @@ zdLnQEr2khe`ZRO?idn!VaJGi#8nuCopdBBB9Al6Ru(rnpt|Od-{X2(_KTTZty%+@|
 zW`xmCb2!1D4s-ZPN;=fl9A-Ul^`7?d@bK`^0sjHUyPSjvfTH;T0000<MNUMnLSTa8
 C{Wnbj
 
+diff --git a/app/src/main/res/drawable/ic_phone_call.xml b/app/src/main/res/drawable/ic_phone_call.xml
+new file mode 100644
+index 0000000..4203c12
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_phone_call.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FF000000"
++        android:pathData="M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1 -9.39,0 -17,-7.61 -17,-17 0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z" />
++</vector>
 diff --git a/app/src/main/res/mipmap-hdpi/ic_launcher.png b/app/src/main/res/mipmap-hdpi/ic_launcher.png
 index 5a05db3118955b29b9ea3957d39fb6177d9e05b6..143037b1bdc7149080bfb6dcad6cae8ebbdceb3d 100644
 GIT binary patch
