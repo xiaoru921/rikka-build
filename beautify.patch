@@ -6842,7 +6842,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..82ef186 100644
+index a18dd69..5191ce9 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,9 +10,11 @@ import androidx.compose.animation.slideOutVertically
@@ -7469,7 +7469,26 @@ index a18dd69..82ef186 100644
  
      val handleClickCitation: (String) -> Unit = remember {
          handler@{ citationId ->
-@@ -324,7 +728,11 @@ private fun MessagePartsBlock(
+@@ -313,7 +717,17 @@ private fun MessagePartsBlock(
+     }
+ 
+     // Render parts in original order (group thinking/tool as chain-of-thought)
+-    val groupedParts = remember(parts) { parts.groupMessageParts() }
++    // 有些模型会在工具调用之间吐空文本片段（「...」「…」）——AI 的这类片段直接不画
++    val groupedParts = remember(parts, role) {
++        val visible = if (role == MessageRole.ASSISTANT) {
++            parts.filterNot { p ->
++                p is UIMessagePart.Text && p.text.trim().let { t ->
++                    t.isNotEmpty() && t.all { c -> c == '.' || c == '…' || c == '·' || c == '。' }
++                }
++            }
++        } else parts
++        visible.groupMessageParts()
++    }
+     groupedParts.fastForEach { block ->
+         when (block) {
+             is MessagePartBlock.ThinkingBlock -> {
+@@ -324,7 +738,11 @@ private fun MessagePartsBlock(
                          steps = block.steps,
                          collapsedAdaptiveWidth = isReasoningOnlyBlock,
                          cardColors = CardDefaults.cardColors(
@@ -7482,7 +7501,7 @@ index a18dd69..82ef186 100644
                          ),
                      ) { step ->
                          when (step) {
-@@ -365,52 +773,126 @@ private fun MessagePartsBlock(
+@@ -365,52 +783,126 @@ private fun MessagePartsBlock(
                      is UIMessagePart.Text -> {
                          val textContent = @Composable {
                              if (role == MessageRole.USER) {
@@ -7641,7 +7660,7 @@ index a18dd69..82ef186 100644
                                  }
                              }
                          }
-@@ -420,10 +902,18 @@ private fun MessagePartsBlock(
+@@ -420,10 +912,18 @@ private fun MessagePartsBlock(
                          // 对 selectable 列表的排序产生并发修改，导致 ConcurrentModificationException。
                          // 生成结束后内容稳定，再启用文本选择。
                          if (loading) {
