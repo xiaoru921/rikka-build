@@ -1719,7 +1719,7 @@ index bef7871..364ed36 100644
 +    data object Stats : Screen
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
-index 8cbf970..2378098 100644
+index 8cbf970..8abc43a 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 @@ -27,7 +27,9 @@ class InvalidMcpServerNamesException(val names: List<String>) :
@@ -1759,6 +1759,30 @@ index 8cbf970..2378098 100644
          if (shouldUseExternalWebSearch(assistant, model)) {
              addAll(createSearchTools(settings))
          }
+@@ -74,17 +96,16 @@ class ChatToolFactory(
+         }
+ 
+         val mcpTools = mcpManager.getAllAvailableTools()
+-        val invalidNames = mcpTools
+-            .map { it.second }
+-            .distinct()
+-            .filter { name -> name.isEmpty() || !name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' } }
+-        if (invalidNames.isNotEmpty()) {
+-            throw InvalidMcpServerNamesException(invalidNames)
++        // 服务器名允许中文：拼工具名时把非 ASCII 的换成安全前缀（短哈希防重名）
++        fun safePrefix(name: String): String {
++            val ascii = name.filter { it.code < 128 && (it.isLetterOrDigit() || it == '_' || it == '-') }
++            return if (ascii.length == name.length && ascii.isNotEmpty()) ascii
++            else (ascii.take(12).ifEmpty { "s" }) + "_" + (name.hashCode() and 0xFFFF).toString(16)
+         }
+         mcpTools.forEach { (serverId, serverName, tool) ->
+             add(
+                 Tool(
+-                    name = "mcp__${serverName}__${tool.name}",
++                    name = "mcp__${safePrefix(serverName)}__${tool.name}",
+                     description = tool.description ?: "",
+                     parameters = { tool.inputSchema },
+                     needsApproval = { tool.needsApproval },
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CompanionTools.kt
 new file mode 100644
 index 0000000..641dd19
@@ -4850,10 +4874,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..68e7f7d
+index 0000000..d1b5864
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,718 @@
+@@ -0,0 +1,782 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -5380,6 +5404,70 @@ index 0000000..68e7f7d
 +        }.onFailure { Log.w(TAG, "notify failed", it) }
 +
 +        return text
++    }
++
++    /** 花园唤醒：往指定对话里插一条「自动触发」的 AI 消息（工具调用一起存） */
++    suspend fun gardenWake(conversationId: String, message: String): Boolean {
++        val settings = settingsStore.settingsFlow.first()
++        val target = runCatching { Uuid.parse(conversationId) }.getOrNull()
++            ?.let { runCatching { conversationRepository.getConversationById(it) }.getOrNull() }
++            ?: return false
++        val assistant = settings.assistants.firstOrNull { it.id == target.assistantId }
++            ?: settings.getCurrentAssistant()
++        val model = settings.findModelById(assistant.chatModelId)
++            ?: settings.findModelById(settings.chatModelId) ?: return false
++
++        val history = target.messageNodes.takeLast(10).mapNotNull { node ->
++            val m = node.currentMessage
++            val t = m.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
++            if (t.isBlank()) null else when (m.role) {
++                MessageRole.USER -> UIMessage.user(t)
++                MessageRole.ASSISTANT -> UIMessage.assistant(t)
++                else -> null
++            }
++        }
++
++        val prompt = "[花园唤醒] $message\n\n（这是花园发来的唤醒：先调 get_my_status 看局面，该你动就用相应的工具；处理完用两三句话简短说明。）"
++        val tools = runCatching {
++            chatToolFactory.createTools(settings = settings, assistant = assistant, model = model)
++        }.getOrDefault(emptyList())
++
++        var finalMessages: List<UIMessage> = emptyList()
++        try {
++            generationLoop.generateText(
++                settings = settings,
++                model = model,
++                messages = history + listOf(UIMessage.user(prompt)),
++                assistant = assistant,
++                tools = tools,
++                maxSteps = 8,
++            ).collect { chunk ->
++                if (chunk is me.rerere.rikkahub.data.ai.GenerationChunk.Messages) finalMessages = chunk.messages
++            }
++        } catch (e: Exception) {
++            Log.w(TAG, "garden wake failed", e)
++            return false
++        }
++
++        val lastAssistant = finalMessages.lastOrNull { it.role == MessageRole.ASSISTANT } ?: return false
++        val text = lastAssistant.parts.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }.trim()
++
++        val newNode = UIMessage(
++            role = MessageRole.ASSISTANT,
++            parts = lastAssistant.parts,
++            modelId = model.id,
++        ).toMessageNode().copy(
++            trigger = me.rerere.rikkahub.data.model.TriggerMeta(
++                kind = "花园唤醒",
++                prompt = prompt,
++                content = text.ifBlank { "（已处理）" },
++                at = System.currentTimeMillis(),
++            )
++        )
++        runCatching {
++            chatService.saveConversation(target.id, target.copy(messageNodes = target.messageNodes + newNode))
++        }.onFailure { Log.w(TAG, "garden wake save failed", it); return false }
++        return true
 +    }
 +
 +    /**
@@ -21643,6 +21731,20 @@ index 0000000..07a6520
 +        },
 +    )
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMcpPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMcpPage.kt
+index 9f4df3b..c39d8e9 100644
+--- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMcpPage.kt
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMcpPage.kt
+@@ -1011,7 +1011,8 @@ private fun McpToolCard(
+ }
+ 
+ private fun isValidMcpName(name: String): Boolean {
+-    return name.isEmpty() || name.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }
++    // 中文也行——工具名前缀那边会自动换成字母（见 ChatToolFactory）
++    return name.isEmpty() || name.none { it.isWhitespace() }
+ }
+ 
+ private fun parseMcpServersFromJson(json: String): List<McpServerConfig> {
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
 new file mode 100644
 index 0000000..5481734
@@ -27982,6 +28084,35 @@ index 1e6cdcf..8a538a5 100644
  fun LocalDate.toLocalString(includeYear: Boolean): String {
      val locale = Locale.getDefault()
      val formatter = if (includeYear) {
+diff --git a/app/src/main/java/me/rerere/rikkahub/web/routes/ConversationRoutes.kt b/app/src/main/java/me/rerere/rikkahub/web/routes/ConversationRoutes.kt
+index f3df299..b136601 100644
+--- a/app/src/main/java/me/rerere/rikkahub/web/routes/ConversationRoutes.kt
++++ b/app/src/main/java/me/rerere/rikkahub/web/routes/ConversationRoutes.kt
+@@ -279,6 +279,16 @@ fun Route.conversationRoutes(
+             call.respond(HttpStatusCode.Accepted, mapOf("status" to "accepted"))
+         }
+ 
++        // POST /api/conversations/{id}/wake - 外部唤醒（花园）：以「自动触发」形式写入一条 AI 消息
++        post("/{id}/wake") {
++            val uuid = call.parameters["id"].toUuid("conversation id")
++            val request = call.receive<WakeRequest>()
++            val ok = org.koin.core.context.GlobalContext.get()
++                .get<me.rerere.rikkahub.data.service.ProactiveMessageRunner>()
++                .gardenWake(uuid.toString(), request.message)
++            call.respond(HttpStatusCode.OK, mapOf("status" to if (ok) "ok" else "failed"))
++        }
++
+         // POST /api/conversations/{id}/messages/{messageId}/edit - Edit a message as a new branch version
+         post("/{id}/messages/{messageId}/edit") {
+             val uuid = call.parameters["id"].toUuid("conversation id")
+@@ -512,3 +522,7 @@ private suspend fun applyInitialConversationInjections(
+         )
+     }
+ }
++
++
++@kotlinx.serialization.Serializable
++data class WakeRequest(val message: String = "")
 diff --git a/app/src/main/res/drawable-hdpi/ic_notification_large.png b/app/src/main/res/drawable-hdpi/ic_notification_large.png
 new file mode 100644
 index 0000000000000000000000000000000000000000..eced709772551e581f90a7b7f045cc146bb27974
