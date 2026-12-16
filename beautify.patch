@@ -2021,10 +2021,10 @@ index 0000000..641dd19
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt
 new file mode 100644
-index 0000000..236b99a
+index 0000000..7937377
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,185 @@
 +package me.rerere.rikkahub.data.ai.tools
 +
 +import kotlinx.serialization.json.Json
@@ -2057,7 +2057,7 @@ index 0000000..236b99a
 +): List<Tool> = listOf(
 +    Tool(
 +        name = "create_memory",
-+        description = "创建新的记忆节点。",
++        description = "创建一条记忆（直接存进记忆库）。每次写记忆都要顺手填好 tags 和 folder：tags 是 2~4 个短关键词（逗号分隔，比如「名字,基本信息」），以后她提到这些词，这条记忆才会被想起来；folder 是分类（比如 用户档案 / 喜好 / 日常）。标题短一点，一眼能认出来。",
 +        parameters = {
 +            InputSchema.Obj(
 +                properties = buildJsonObject {
@@ -2113,7 +2113,7 @@ index 0000000..236b99a
 +
 +    Tool(
 +        name = "update_memory",
-+        description = "按标题更新已有记忆节点。",
++        description = "按标题更新已有记忆节点（内容 / 标签 / 文件夹 / 重要性）。更新时也可以顺手把 tags（关键词）和 folder（分类）补上。",
 +        parameters = {
 +            InputSchema.Obj(
 +                properties = buildJsonObject {
@@ -2129,6 +2129,10 @@ index 0000000..236b99a
 +                        put("type", "string")
 +                        put("description", "可选：新标签")
 +                    })
++                    put("folder", buildJsonObject {
++                        put("type", "string")
++                        put("description", "可选：分类文件夹")
++                    })
 +                    put("importance", buildJsonObject {
 +                        put("type", "number")
 +                        put("description", "可选：重要性 0-1")
@@ -2142,6 +2146,7 @@ index 0000000..236b99a
 +            val title = p["title"]?.jsonPrimitive?.contentOrNull ?: error("title is required")
 +            val content = p["content"]?.jsonPrimitive?.contentOrNull
 +            val tags = p["tags"]?.jsonPrimitive?.contentOrNull
++            val folder = p["folder"]?.jsonPrimitive?.contentOrNull
 +            val importance = p["importance"]?.jsonPrimitive?.floatOrNull
 +
 +            var updated = false
@@ -2152,6 +2157,7 @@ index 0000000..236b99a
 +                        it.copy(
 +                            content = content ?: it.content,
 +                            tags = tags ?: it.tags,
++                            folder = folder ?: it.folder,
 +                            importance = (importance ?: it.importance).coerceIn(0f, 1f),
 +                            updatedAt = System.currentTimeMillis(),
 +                        )
