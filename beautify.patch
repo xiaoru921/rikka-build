@@ -4183,10 +4183,10 @@ index 22abacc..f1577ee 100644
                  selectIndex = node.messages.size
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/KeepAliveService.kt b/app/src/main/java/me/rerere/rikkahub/service/KeepAliveService.kt
 new file mode 100644
-index 0000000..0ef25f5
+index 0000000..435cd14
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/service/KeepAliveService.kt
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,123 @@
 +package me.rerere.rikkahub.service
 +
 +import android.app.NotificationChannel
@@ -4268,9 +4268,6 @@ index 0000000..0ef25f5
 +        )
 +        return NotificationCompat.Builder(this, CHANNEL_ID)
 +            .setSmallIcon(R.drawable.ic_stat_rikkahub)
-+            .setLargeIcon(
-+                android.graphics.BitmapFactory.decodeResource(resources, R.drawable.ic_notification_large)
-+            )
 +            .setContentTitle(TITLE)
 +            .setContentText("点一下回到聊天")
 +            .setOngoing(true)
