@@ -17,7 +17,7 @@ index 25c4d85..74208b1 100644
          targetSdk = 37
          versionCode = 188
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 449f263..366733c 100644
+index 449f263..0e60774 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -13,6 +13,8 @@
@@ -51,6 +51,40 @@ index 449f263..366733c 100644
      <activity
        android:name=".RouteActivity"
        android:configChanges="keyboardHidden|orientation|screenSize"
+@@ -131,6 +148,15 @@
+         android:value="local web server for LLM chat UI" />
+     </service>
+ 
++    <service
++      android:name=".service.KeepAliveService"
++      android:exported="false"
++      android:foregroundServiceType="specialUse">
++      <property
++        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
++        android:value="keep chat app alive in background" />
++    </service>
++
+     <provider
+       android:name="androidx.core.content.FileProvider"
+       android:authorities="${applicationId}.fileprovider"
+diff --git a/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt b/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
+index 173c9d8..7d1571f 100644
+--- a/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
++++ b/app/src/main/java/me/rerere/rikkahub/RikkaHubApp.kt
+@@ -74,6 +74,13 @@ class RikkaHubApp : Application() {
+         }
+         this.createNotificationChannel()
+ 
++        // 后台常驻通知（学 Meteor 的 KeepAliveService）
++        runCatching {
++            if (me.rerere.rikkahub.service.KeepAliveService.isEnabled(this)) {
++                me.rerere.rikkahub.service.KeepAliveService.start(this)
++            }
++        }.onFailure { Log.w(TAG, "KeepAliveService start failed", it) }
++
+         // set cursor window size to 32MB
+         DatabaseUtil.setCursorWindowSize(32 * 1024 * 1024)
+ 
 diff --git a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
 index bef7871..e8a3af9 100644
 --- a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
@@ -1954,7 +1988,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..869a221 100644
+index 205e822..1c9cedd 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -38,6 +38,7 @@ import me.rerere.rikkahub.data.datastore.migration.PreferenceStoreV1Migration
@@ -2270,7 +2304,16 @@ index 205e822..869a221 100644
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -642,10 +851,241 @@ data class DisplaySetting(
+@@ -635,6 +844,8 @@ data class DisplaySetting(
+     val pasteLongTextAsFile: Boolean = false,
+     val pasteLongTextThreshold: Int = 1000,
+     val sendOnEnter: Boolean = false,
++    /** 报错自动重试：生成失败（上游过载之类）就自动重新生成，直到成功 */
++    val autoRetryOnError: Boolean = false,
+     val enableAutoScroll: Boolean = true,
+     val enableLatexRendering: Boolean = true,
+     val enableBlurEffect: Boolean = false,
+@@ -642,10 +853,241 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -3938,7 +3981,7 @@ index bc4a859..4d25254 100644
      }
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..261b189 100644
+index 22abacc..f1577ee 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -72,6 +72,7 @@ import me.rerere.rikkahub.data.model.AssistantAffectScope
@@ -4005,7 +4048,46 @@ index 22abacc..261b189 100644
                      }
                  },
                  assistant = assistant,
-@@ -933,8 +947,17 @@ class ChatService(
+@@ -719,7 +733,9 @@ class ChatService(
+             addError(it, conversationId, title = context.getString(R.string.error_title_generation))
+             Logging.log(TAG, "handleMessageComplete: $it")
+             Logging.log(TAG, it.stackTraceToString())
++            maybeAutoRetry(conversationId)
+         }.onSuccess {
++            autoRetryCount.remove(conversationId)
+             val finalConversation = getConversationFlow(conversationId).value
+ 
+             sessionManager.launchWithSession(conversationId) {
+@@ -731,6 +747,28 @@ class ChatService(
+         }
+     }
+ 
++    // ---- 报错自动重试 ----
++
++    private val autoRetryCount = java.util.concurrent.ConcurrentHashMap<Uuid, Int>()
++
++    /** 生成失败 → 若开了「报错自动重试」，等 5 秒自动再来；最多 100 次 */
++    private fun maybeAutoRetry(conversationId: Uuid) {
++        if (!settingsStore.settingsFlow.value.displaySetting.autoRetryOnError) return
++        val n = (autoRetryCount[conversationId] ?: 0) + 1
++        if (n > 100) {
++            autoRetryCount.remove(conversationId)
++            return
++        }
++        autoRetryCount[conversationId] = n
++        appScope.launch {
++            kotlinx.coroutines.delay(5000L)
++            val conv = runCatching { getConversationFlow(conversationId).value }.getOrNull() ?: return@launch
++            val lastUser = conv.messageNodes.lastOrNull { it.currentMessage.role == MessageRole.USER }?.currentMessage
++                ?: return@launch
++            runCatching { regenerateAtMessage(conversationId, lastUser, true) }
++        }
++    }
++
+     // ---- 检查无效消息 ----
+ 
+     private fun checkInvalidMessages(conversationId: Uuid) {
+@@ -933,8 +971,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -4024,7 +4106,7 @@ index 22abacc..261b189 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +984,7 @@ class ChatService(
+@@ -961,7 +1008,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -4033,7 +4115,7 @@ index 22abacc..261b189 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1009,38 @@ class ChatService(
+@@ -986,15 +1033,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -4077,7 +4159,7 @@ index 22abacc..261b189 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1242,7 @@ class ChatService(
+@@ -1196,7 +1266,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -4086,7 +4168,7 @@ index 22abacc..261b189 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1253,11 @@ class ChatService(
+@@ -1207,7 +1277,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -4099,6 +4181,138 @@ index 22abacc..261b189 100644
                      parts = processedParts,
                  ),
                  selectIndex = node.messages.size
+diff --git a/app/src/main/java/me/rerere/rikkahub/service/KeepAliveService.kt b/app/src/main/java/me/rerere/rikkahub/service/KeepAliveService.kt
+new file mode 100644
+index 0000000..0ef25f5
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/service/KeepAliveService.kt
+@@ -0,0 +1,126 @@
++package me.rerere.rikkahub.service
++
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.app.PendingIntent
++import android.app.Service
++import android.content.Context
++import android.content.Intent
++import android.content.pm.ServiceInfo
++import android.os.Build
++import android.os.IBinder
++import android.util.Log
++import androidx.core.app.NotificationCompat
++import androidx.core.app.ServiceCompat
++import androidx.core.content.ContextCompat
++import me.rerere.rikkahub.R
++import me.rerere.rikkahub.RouteActivity
++
++/**
++ * 常驻前台服务——学 DSH Go 的做法：
++ * 挂一条低优先级的常驻通知，让系统把整个进程当成「正在干活」，
++ * 切后台 / 锁屏 / 挂久了都不容易被清掉。
++ */
++class KeepAliveService : Service() {
++
++    override fun onBind(intent: Intent?): IBinder? = null
++
++    override fun onCreate() {
++        super.onCreate()
++        ensureChannel()
++    }
++
++    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++        try {
++            val notification = buildNotification()
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
++                ServiceCompat.startForeground(
++                    this,
++                    NOTIFICATION_ID,
++                    notification,
++                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
++                )
++            } else {
++                startForeground(NOTIFICATION_ID, notification)
++            }
++        } catch (e: Exception) {
++            Log.w(TAG, "startForeground failed", e)
++            stopSelf()
++            return START_NOT_STICKY
++        }
++        return START_STICKY
++    }
++
++    private fun ensureChannel() {
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
++        val nm = getSystemService(NotificationManager::class.java) ?: return
++        if (nm.getNotificationChannel(CHANNEL_ID) != null) return
++        val channel = NotificationChannel(
++            CHANNEL_ID,
++            "后台常驻",
++            NotificationManager.IMPORTANCE_LOW,
++        ).apply {
++            setShowBadge(false)
++            enableVibration(false)
++            setSound(null, null)
++        }
++        nm.createNotificationChannel(channel)
++    }
++
++    private fun buildNotification(): android.app.Notification {
++        val intent = Intent(this, RouteActivity::class.java).apply {
++            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
++        }
++        val pending = PendingIntent.getActivity(
++            this,
++            0,
++            intent,
++            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
++        )
++        return NotificationCompat.Builder(this, CHANNEL_ID)
++            .setSmallIcon(R.drawable.ic_stat_rikkahub)
++            .setLargeIcon(
++                android.graphics.BitmapFactory.decodeResource(resources, R.drawable.ic_notification_large)
++            )
++            .setContentTitle(TITLE)
++            .setContentText("点一下回到聊天")
++            .setOngoing(true)
++            .setOnlyAlertOnce(true)
++            .setSilent(true)
++            .setCategory(NotificationCompat.CATEGORY_SERVICE)
++            .setPriority(NotificationCompat.PRIORITY_LOW)
++            .setContentIntent(pending)
++            .build()
++    }
++
++    companion object {
++        private const val TAG = "KeepAliveService"
++        const val NOTIFICATION_ID = 2003
++        const val CHANNEL_ID = "keep_alive"
++        const val PREF_KEY = "keep_alive_enabled"
++        private const val TITLE = "Meteor 在后台待命"
++
++        fun isEnabled(context: Context): Boolean =
++            context.getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE)
++                .getBoolean(PREF_KEY, false)
++
++        fun setEnabled(context: Context, enabled: Boolean) {
++            context.getSharedPreferences("rikkahub.preferences", Context.MODE_PRIVATE)
++                .edit().putBoolean(PREF_KEY, enabled).apply()
++            if (enabled) start(context) else stop(context)
++        }
++
++        fun start(context: Context) {
++            runCatching {
++                ContextCompat.startForegroundService(
++                    context,
++                    Intent(context, KeepAliveService::class.java),
++                )
++            }.onFailure { Log.w(TAG, "start failed", it) }
++        }
++
++        fun stop(context: Context) {
++            runCatching { context.stopService(Intent(context, KeepAliveService::class.java)) }
++        }
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/activity/ExcerptProcessTextActivity.kt b/app/src/main/java/me/rerere/rikkahub/ui/activity/ExcerptProcessTextActivity.kt
 new file mode 100644
 index 0000000..dc8f74d
@@ -17224,13 +17438,44 @@ index 0000000..0c415de
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
-index 46829be..8a39721 100644
+index 46829be..4599f67 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
-@@ -104,6 +104,50 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
+@@ -104,6 +104,81 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                              )
                          },
                      )
++                    item(
++                        headlineContent = { Text("后台常驻通知") },
++                        supportingContent = { Text("在通知栏挂一条常驻通知，让系统把 Eternity 当正在干活——切后台、锁屏不容易断") },
++                        trailingContent = {
++                            val ctx = androidx.compose.ui.platform.LocalContext.current
++                            val on = rememberSharedPreferenceBoolean(
++                                me.rerere.rikkahub.service.KeepAliveService.PREF_KEY,
++                                false,
++                            )
++                            Switch(
++                                checked = on.value,
++                                onCheckedChange = { v ->
++                                    on.value = v
++                                    me.rerere.rikkahub.service.KeepAliveService.setEnabled(ctx, v)
++                                    if (v) runCatching { me.rerere.rikkahub.service.KeepAliveService.start(ctx) }
++                                },
++                            )
++                        },
++                    )
++                    item(
++                        headlineContent = { Text("报错自动重试") },
++                        supportingContent = { Text("生成失败（上游过载等）时自动点「重新生成」，直到出结果为止") },
++                        trailingContent = {
++                            Switch(
++                                checked = displaySetting.autoRetryOnError,
++                                onCheckedChange = {
++                                    updateDisplaySetting(displaySetting.copy(autoRetryOnError = it))
++                                }
++                            )
++                        },
++                    )
 +                    item(
 +                        headlineContent = { Text("后台保活") },
 +                        supportingContent = {
