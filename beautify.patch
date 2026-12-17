@@ -17605,7 +17605,7 @@ index 6f7f137..0cc70a0 100644
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-index 5460f45..17ad161 100644
+index 5460f45..7fc0bff 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 @@ -2,9 +2,11 @@ package me.rerere.rikkahub.ui.pages.chat
@@ -17758,7 +17758,7 @@ index 5460f45..17ad161 100644
      onStartVoiceMode: () -> Unit,
      inputState: ChatInputState,
      loadingJob: Job?,
-@@ -278,13 +317,19 @@ private fun ChatPageContent(
+@@ -278,13 +317,23 @@ private fun ChatPageContent(
      onDismissError: (Uuid) -> Unit,
      onClearAllErrors: () -> Unit,
  ) {
@@ -17766,6 +17766,10 @@ index 5460f45..17ad161 100644
 +    // 外层的 hazeState 把整个 LazyColumn 也当成了 source，气泡从里面取模糊
 +    // 等于糊它自己，永远糊不出来。这里单独给一份干净的。
 +    val bubbleHazeState = rememberHazeState()
++
++    // 删消息后收键盘用
++    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
++    val softwareKeyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 +
      val scope = rememberCoroutineScope()
      val toaster = LocalToaster.current
@@ -17779,7 +17783,7 @@ index 5460f45..17ad161 100644
      val attachmentPickerActions = rememberChatAttachmentPickerActions(
          inputState = inputState,
          setting = setting,
-@@ -307,218 +352,271 @@ private fun ChatPageContent(
+@@ -307,218 +356,271 @@ private fun ChatPageContent(
  
      TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
  
@@ -18122,12 +18126,12 @@ index 5460f45..17ad161 100644
 +                        scope.launch {
 +                            chatListState.requestScrollToItem(index)
 +                        }
-+                    },
-+                    onToolApproval = { toolCallId, approved, reason ->
-+                        vm.handleToolApproval(toolCallId, approved, reason)
                      },
 -                    onMoreClick = {
 -                        showFilesSheet = true
++                    onToolApproval = { toolCallId, approved, reason ->
++                        vm.handleToolApproval(toolCallId, approved, reason)
++                    },
 +                    onToolAnswer = { toolCallId, answer ->
 +                        vm.handleToolAnswer(toolCallId, answer)
 +                    },
@@ -18234,7 +18238,7 @@ index 5460f45..17ad161 100644
              )
          }
  
-@@ -531,10 +629,14 @@ private fun ChatPageContent(
+@@ -531,10 +633,14 @@ private fun ChatPageContent(
                  vm = vm,
                  attachmentPickerActions = attachmentPickerActions,
                  onStartVoiceMode = onStartVoiceMode,
@@ -18250,7 +18254,7 @@ index 5460f45..17ad161 100644
  }
  
  @Composable
-@@ -546,6 +648,9 @@ private fun ChatFilesPickerSheet(
+@@ -546,6 +652,9 @@ private fun ChatFilesPickerSheet(
      vm: ChatVM,
      attachmentPickerActions: ChatAttachmentPickerActions,
      onStartVoiceMode: () -> Unit,
@@ -18260,7 +18264,7 @@ index 5460f45..17ad161 100644
      onDismiss: () -> Unit,
  ) {
      val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-@@ -593,6 +698,8 @@ private fun ChatFilesPickerSheet(
+@@ -593,6 +702,8 @@ private fun ChatFilesPickerSheet(
                  vm.updateConversation(it)
                  vm.saveConversationAsync()
              },
@@ -18269,7 +18273,7 @@ index 5460f45..17ad161 100644
              showInjectionSheet = showInjectionSheet,
              onShowInjectionSheetChange = { showInjectionSheet = it },
              showCompressDialog = showCompressDialog,
-@@ -622,6 +729,7 @@ private fun ChatFilesPickerSheet(
+@@ -622,6 +733,7 @@ private fun ChatFilesPickerSheet(
  private fun TopBar(
      settings: Settings,
      conversation: Conversation,
@@ -18277,7 +18281,7 @@ index 5460f45..17ad161 100644
      drawerState: DrawerState,
      bigScreen: Boolean,
      previewMode: Boolean,
-@@ -636,6 +744,16 @@ private fun TopBar(
+@@ -636,6 +748,16 @@ private fun TopBar(
      }
  
      TopAppBar(
@@ -18294,7 +18298,7 @@ index 5460f45..17ad161 100644
          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
          navigationIcon = {
              if (!bigScreen) {
-@@ -660,6 +778,8 @@ private fun TopBar(
+@@ -660,6 +782,8 @@ private fun TopBar(
                  },
                  color = Color.Transparent,
              ) {
@@ -18303,7 +18307,7 @@ index 5460f45..17ad161 100644
                  Column {
                      val assistant = settings.getCurrentAssistant()
                      val model = settings.getCurrentChatModel()
-@@ -667,7 +787,7 @@ private fun TopBar(
+@@ -667,7 +791,7 @@ private fun TopBar(
                      Text(
                          text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                          maxLines = 1,
@@ -18312,7 +18316,7 @@ index 5460f45..17ad161 100644
                          overflow = TextOverflow.Ellipsis,
                      )
                      if (model != null && provider != null) {
-@@ -676,9 +796,7 @@ private fun TopBar(
+@@ -676,9 +800,7 @@ private fun TopBar(
                              overflow = TextOverflow.Ellipsis,
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
