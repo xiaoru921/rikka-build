@@ -1725,7 +1725,7 @@ index bef7871..77299a2 100644
 +    data object Stats : Screen
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
-index 8cbf970..e7e9bd2 100644
+index 8cbf970..ae321e9 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 @@ -27,7 +27,9 @@ class InvalidMcpServerNamesException(val names: List<String>) :
@@ -1748,12 +1748,12 @@ index 8cbf970..e7e9bd2 100644
 +                buildNodeMemoryTools(
 +                    json = json,
 +                    settingsStore = settingsStore,
-+                    assistantId = assistant.id.toString(),
++                    assistantId = assistant.memoryLibraryId.ifBlank { assistant.id.toString() },
 +                )
 +            )
 +        }
 +        // LOVE：纪念日 / 日记 / 朋友圈
-+        addAll(buildCompanionTools(json = json, assistantId = assistant.id.toString()))
++        addAll(buildCompanionTools(json = json, assistantId = assistant.loveSpaceId.ifBlank { assistant.id.toString() }))
 +
 +        // 表情包（设置里开了「AI 可以发表情包」才有）
 +        addAll(buildStickerTools())
@@ -2486,7 +2486,7 @@ index 0000000..d5f6c96
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
 new file mode 100644
-index 0000000..74d0a09
+index 0000000..97a1c56
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/MemoryTransformer.kt
 @@ -0,0 +1,105 @@
@@ -2513,7 +2513,7 @@ index 0000000..74d0a09
 +        messages: List<UIMessage>,
 +    ): List<UIMessage> {
 +        // 只取「全局」和「这个助手自己的」两类
-+        val selfId = ctx.assistant.id.toString()
++        val selfId = ctx.assistant.memoryLibraryId.ifBlank { ctx.assistant.id.toString() }
 +        val all = me.rerere.rikkahub.data.repository.MemoryStore.instance?.memories?.value.orEmpty().filter {
 +            (it.assistantId.isEmpty() || it.assistantId == selfId) &&
 +                it.status != "pending" && it.status != "rejected"
@@ -4068,7 +4068,7 @@ index 0000000..f79f0fd
 +    val typeEnum: AnniversaryType get() = AnniversaryType.fromName(type)
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt b/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt
-index e49be76..54881f9 100644
+index e49be76..3d3361e 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/model/Assistant.kt
 @@ -6,6 +6,9 @@ import me.rerere.ai.core.MessageRole
@@ -4081,12 +4081,16 @@ index e49be76..54881f9 100644
  import me.rerere.ai.core.ReasoningLevel
  import me.rerere.rikkahub.data.ai.tools.local.LocalToolOption
  import me.rerere.rikkahub.utils.SimpleCache
-@@ -27,6 +30,12 @@ data class Assistant(
+@@ -27,6 +30,16 @@ data class Assistant(
      val contextMessageLimit: Int = 0,
      val streamOutput: Boolean = true,
      val enableMemory: Boolean = false,
 +    // 节点式记忆库的四个工具（create/update/delete/list_memory）
 +    val enableNodeMemory: Boolean = true,
++    /** 绑定的记忆库 id；空 = 用自己的（老行为：库 id = 助手 id） */
++    val memoryLibraryId: String = "",
++    /** 绑定的 LOVE 空间 id；空 = 用自己的（老行为：空间 id = 助手 id） */
++    val loveSpaceId: String = "",
 +    // 借 Shizuku 跑 shell 的命令工具
 +    val enableShellTool: Boolean = false,
 +    // 让 AI 自己截屏看你屏幕
@@ -4094,7 +4098,7 @@ index e49be76..54881f9 100644
      val useGlobalMemory: Boolean = false, // 使用全局共享记忆而非助手隔离记忆
      val enableRecentChatsReference: Boolean = false,
      val messageTemplate: String = "{{ message }}",
-@@ -43,12 +52,16 @@ data class Assistant(
+@@ -43,12 +56,16 @@ data class Assistant(
      val workspaceId: Uuid? = null,
      val background: String? = null, // 聊天页背景图地址(本地文件 URI 或网络 URL), 为 null 时无背景
      val backgroundOpacity: Float = 1.0f, // 背景图不透明度(0~1)
@@ -4111,7 +4115,7 @@ index e49be76..54881f9 100644
      val allowConversationSystemPrompt: Boolean = false, // 允许对话单独重写 system prompt
      val allowConversationPromptInjection: Boolean = false, // 允许对话单独绑定提示词注入
  )
-@@ -99,10 +112,54 @@ private fun compileRegexCached(pattern: String): Regex? {
+@@ -99,10 +116,54 @@ private fun compileRegexCached(pattern: String): Regex? {
  fun String.replaceRegexes(
      assistant: Assistant?,
      scope: AssistantAffectScope,
@@ -4169,7 +4173,7 @@ index e49be76..54881f9 100644
      return assistant.regexes.fold(this) { acc, regex ->
          if (regex.enabled && regex.visualOnly == visual && regex.affectingScope.contains(scope)) {
              val compiled = compileRegexCached(regex.findRegex) ?: return@fold acc
-@@ -174,6 +231,8 @@ sealed class PromptInjection {
+@@ -174,6 +235,8 @@ sealed class PromptInjection {
          override val content: String = "",
          override val injectDepth: Int = 4,
          override val role: MessageRole = MessageRole.USER,
@@ -4178,7 +4182,7 @@ index e49be76..54881f9 100644
      ) : PromptInjection()
  
      /**
-@@ -208,6 +267,8 @@ data class Lorebook(
+@@ -208,6 +271,8 @@ data class Lorebook(
      val description: String = "",
      val enabled: Boolean = true,
      val entries: List<PromptInjection.RegexInjection> = emptyList(),
@@ -4187,7 +4191,7 @@ index e49be76..54881f9 100644
  )
  
  /**
-@@ -270,3 +331,20 @@ fun getTriggeredInjections(
+@@ -270,3 +335,20 @@ fun getTriggeredInjections(
          .filter { it.isTriggered(context) }
          .sortedByDescending { it.priority }
  }
@@ -4376,10 +4380,10 @@ index 0000000..c75cd19
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
 new file mode 100644
-index 0000000..d48509d
+index 0000000..5d79009
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/model/MemoryItem.kt
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,48 @@
 +package me.rerere.rikkahub.data.model
 +
 +import kotlinx.serialization.Serializable
@@ -4420,6 +4424,13 @@ index 0000000..d48509d
 +    val updatedAt: Long = System.currentTimeMillis(),
 +    /** 向量召回用：把这条记忆算成的向量（空 = 还没算） */
 +    val vector: List<Float> = emptyList(),
++)
++
++/** 一个有名字的记忆库：多个助手可以绑同一个库。 */
++@Serializable
++data class MemoryLibrary(
++    val id: String = "",
++    val name: String = "记忆库",
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/model/RegexCache.kt b/app/src/main/java/me/rerere/rikkahub/data/model/RegexCache.kt
 new file mode 100644
@@ -4706,10 +4717,10 @@ index d2f2753..d05781b 100644
          messageNodeDAO.insertAll(entities)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt
 new file mode 100644
-index 0000000..94f4224
+index 0000000..c78cf26
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/repository/MemoryStore.kt
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,141 @@
 +package me.rerere.rikkahub.data.repository
 +
 +import android.content.Context
@@ -4738,6 +4749,59 @@ index 0000000..94f4224
 +
 +    private val _memories = MutableStateFlow(load())
 +    val memories: StateFlow<List<MemoryItem>> = _memories
++
++    // ---- 具名记忆库 ----
++    private val _libraries = MutableStateFlow(loadLibraries())
++    val libraries: StateFlow<List<me.rerere.rikkahub.data.model.MemoryLibrary>> = _libraries
++
++    private fun loadLibraries(): List<me.rerere.rikkahub.data.model.MemoryLibrary> {
++        val raw = prefs.getString(KEY_LIBS, null) ?: return emptyList()
++        return runCatching {
++            json.decodeFromString(ListSerializer(me.rerere.rikkahub.data.model.MemoryLibrary.serializer()), raw)
++        }.getOrDefault(emptyList())
++    }
++
++    private fun persistLibraries(list: List<me.rerere.rikkahub.data.model.MemoryLibrary>) {
++        runCatching {
++            prefs.edit().putString(
++                KEY_LIBS,
++                json.encodeToString(ListSerializer(me.rerere.rikkahub.data.model.MemoryLibrary.serializer()), list)
++            ).apply()
++        }
++    }
++
++    /** 新建一个库，返回 id */
++    fun createLibrary(name: String): String {
++        val id = java.util.UUID.randomUUID().toString()
++        val next = _libraries.value + me.rerere.rikkahub.data.model.MemoryLibrary(id = id, name = name.ifBlank { "记忆库" })
++        _libraries.value = next
++        persistLibraries(next)
++        return id
++    }
++
++    fun renameLibrary(id: String, name: String) {
++        val next = _libraries.value.map {
++            if (it.id == id) it.copy(name = name.ifBlank { "记忆库" }) else it
++        }
++        _libraries.value = next
++        persistLibraries(next)
++    }
++
++    /** 老数据迁移：每个出现过的 owner 建一个同名库（id 沿用原 owner） */
++    fun ensureLibraries() {
++        val owners = _memories.value.map { it.assistantId }.distinct()
++        val known = _libraries.value.map { it.id }.toSet()
++        val missing = owners.filter { it !in known }
++        if (missing.isEmpty()) return
++        val next = _libraries.value + missing.map { o ->
++            me.rerere.rikkahub.data.model.MemoryLibrary(
++                id = o,
++                name = if (o.isEmpty()) "全局" else "我的记忆库",
++            )
++        }
++        _libraries.value = next
++        persistLibraries(next)
++    }
 +
 +    private fun load(): List<MemoryItem> {
 +        val raw = prefs.getString(KEY, null) ?: return emptyList()
@@ -4781,6 +4845,7 @@ index 0000000..94f4224
 +
 +    init {
 +        instance = this
++        runCatching { ensureLibraries() }
 +    }
 +
 +    companion object {
@@ -4792,6 +4857,7 @@ index 0000000..94f4224
 +        private const val TAG = "MemoryStore"
 +        private const val PREFS = "memory_store"
 +        private const val KEY = "memories_v1"
++        private const val KEY_LIBS = "libraries_v1"
 +        private const val KEY_OWNER = "active_owner"
 +        private const val KEY_ORG_MODEL = "organize_model_id"
 +    }
@@ -5034,7 +5100,7 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..03dff41
+index 0000000..413c0de
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 @@ -0,0 +1,788 @@
@@ -5294,7 +5360,7 @@ index 0000000..03dff41
 +                store.update { list ->
 +                    list + me.rerere.rikkahub.data.model.MemoryItem(
 +                        id = java.util.UUID.randomUUID().toString(),
-+                        assistantId = if (cfg.assistantId.isNotBlank()) cfg.assistantId else assistant.id.toString(),
++                        assistantId = assistant.memoryLibraryId.ifBlank { assistant.id.toString() },
 +                        title = title,
 +                        content = content,
 +                        tags = tags,
@@ -15596,10 +15662,20 @@ index cdb0cea..3c00b87 100644
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantMemoryPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantMemoryPage.kt
-index 753d94c..072cdb4 100644
+index 753d94c..412d4b4 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantMemoryPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantMemoryPage.kt
-@@ -301,6 +301,18 @@ private fun AssistantMemoryContent(
+@@ -115,6 +115,9 @@ private fun AssistantMemoryContent(
+     var pendingDeleteMemory by remember { mutableStateOf<AssistantMemory?>(null) }
+ 
+     var showTimeReminderIntervalDialog by remember(assistant.id) { mutableStateOf(false) }
++    val memStore: me.rerere.rikkahub.data.repository.MemoryStore = org.koin.compose.koinInject()
++    val memLibs by memStore.libraries.collectAsStateWithLifecycle()
++    var showLibPicker by remember(assistant.id) { mutableStateOf(false) }
+     var timeReminderIntervalInput by remember(assistant.id) { mutableStateOf("") }
+ 
+     if (showTimeReminderIntervalDialog) {
+@@ -301,7 +304,57 @@ private fun AssistantMemoryContent(
                          showTimeReminderIntervalDialog = true
                      },
                  )
@@ -15616,8 +15692,47 @@ index 753d94c..072cdb4 100644
 +                    }
 +                )
              }
++            item(
++                headlineContent = { Text("绑定的库 / 空间") },
++                supportingContent = {
++                    Text(
++                        if (assistant.memoryLibraryId.isBlank()) "没绑（用自己的库和空间）"
++                        else memLibs.firstOrNull { it.id == assistant.memoryLibraryId }?.name ?: "（找不到这个库）"
++                    )
++                },
++                trailingContent = {
++                    TextButton(onClick = { showLibPicker = true }) { Text("选择") }
++                },
++            )
++        }
++
++        if (showLibPicker) {
++            AlertDialog(
++                onDismissRequest = { showLibPicker = false },
++                title = { Text("绑哪个记忆库") },
++                text = {
++                    Column(
++                        modifier = Modifier.verticalScroll(rememberScrollState()),
++                    ) {
++                        TextButton(onClick = {
++                            onUpdateAssistant(assistant.copy(memoryLibraryId = "", loveSpaceId = ""))
++                            showLibPicker = false
++                        }) { Text("不绑（用自己的）") }
++                        memLibs.forEach { lib ->
++                            TextButton(onClick = {
++                                onUpdateAssistant(assistant.copy(memoryLibraryId = lib.id, loveSpaceId = lib.id))
++                                showLibPicker = false
++                            }) { Text(lib.name) }
++                        }
++                    }
++                },
++                confirmButton = {
++                    TextButton(onClick = { showLibPicker = false }) { Text("取消") }
++                },
++            )
          }
  
+         Box(
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantPromptPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantPromptPage.kt
 index f9383da..a77a839 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantPromptPage.kt
@@ -19820,7 +19935,7 @@ index 0000000..d3fcbaa
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt
 new file mode 100644
-index 0000000..fe8cf69
+index 0000000..b965ab7
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionPages.kt
 @@ -0,0 +1,244 @@
@@ -19879,7 +19994,7 @@ index 0000000..fe8cf69
 +    val settings by vm.settings.collectAsStateWithLifecycle()
 +    val store: CompanionStore = koinInject()
 +    val all by store.anniversaries.collectAsStateWithLifecycle()
-+    val selfId = settings.getCurrentAssistant().id.toString()
++    val selfId = settings.getCurrentAssistant().let { it.loveSpaceId.ifBlank { it.id.toString() } }
 +    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == selfId }
 +    var editing by remember { mutableStateOf<Anniversary?>(null) }
 +    val runner: me.rerere.rikkahub.data.service.ProactiveMessageRunner = koinInject()
@@ -20070,7 +20185,7 @@ index 0000000..fe8cf69
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
 new file mode 100644
-index 0000000..40e92b5
+index 0000000..42b711d
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/CompanionSpacePage.kt
 @@ -0,0 +1,195 @@
@@ -20133,7 +20248,7 @@ index 0000000..40e92b5
 +    val all by store.anniversaries.collectAsStateWithLifecycle()
 +
 +    // 只显示当前助手的（没绑助手的算公共）
-+    val selfId = settings.getCurrentAssistant().id.toString()
++    val selfId = settings.getCurrentAssistant().let { it.loveSpaceId.ifBlank { it.id.toString() } }
 +    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == selfId }
 +
 +    var page by remember { mutableStateOf("") }
@@ -20271,7 +20386,7 @@ index 0000000..40e92b5
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
 new file mode 100644
-index 0000000..2623980
+index 0000000..4513cc7
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/DiaryPages.kt
 @@ -0,0 +1,254 @@
@@ -20322,7 +20437,7 @@ index 0000000..2623980
 +    val assistant = settings.getCurrentAssistant()
 +    val assistantName = assistant.name.ifBlank { "它" }
 +
-+    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == assistant.id.toString() }
++    val mine = all.filter { it.assistantId.isEmpty() || it.assistantId == assistant.loveSpaceId.ifBlank { assistant.id.toString() } }
 +    val userCount = mine.count { it.isUser }
 +    val aiCount = mine.count { !it.isUser }
 +
@@ -20531,7 +20646,7 @@ index 0000000..2623980
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
 new file mode 100644
-index 0000000..77cc40a
+index 0000000..e21af54
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
 @@ -0,0 +1,358 @@
@@ -20586,7 +20701,7 @@ index 0000000..77cc40a
 +    val profile by store.profile.collectAsStateWithLifecycle()
 +    val assistant = settings.getCurrentAssistant()
 +    val assistantName = assistant.name.ifBlank { "它" }
-+    val selfId = assistant.id.toString()
++    val selfId = assistant.loveSpaceId.ifBlank { assistant.id.toString() }
 +
 +    val cover = profile["cover_$selfId"].orEmpty()
 +    val signature = profile["signature_$selfId"].orEmpty()
@@ -21975,10 +22090,10 @@ index 9f4df3b..c39d8e9 100644
  private fun parseMcpServersFromJson(json: String): List<McpServerConfig> {
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
 new file mode 100644
-index 0000000..5481734
+index 0000000..b101c87
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingMemoryPage.kt
-@@ -0,0 +1,522 @@
+@@ -0,0 +1,574 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -22045,6 +22160,9 @@ index 0000000..5481734
 +        memoryStore.saveActiveOwner(owner)
 +    }
 +    var query by remember { mutableStateOf("") }
++    var showNewLib by remember { mutableStateOf(false) }
++    var showRenameLib by remember { mutableStateOf(false) }
++    var libNameInput by remember { mutableStateOf("") }
 +
 +    val mine = allMemories.filter { it.assistantId == activeOwner }
 +    val pendingList = mine.filter { it.status == "pending" }
@@ -22083,6 +22201,37 @@ index 0000000..5481734
 +    }
 +
 +    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
++
++    if (showNewLib || showRenameLib) {
++        AlertDialog(
++            onDismissRequest = { showNewLib = false; showRenameLib = false },
++            title = { Text(if (showNewLib) "新建记忆库" else "给这个库改名") },
++            text = {
++                OutlinedTextField(
++                    value = libNameInput,
++                    onValueChange = { libNameInput = it },
++                    modifier = Modifier.fillMaxWidth(),
++                    singleLine = true,
++                    label = { Text("库的名字") },
++                )
++            },
++            confirmButton = {
++                TextButton(onClick = {
++                    if (showNewLib) {
++                        val id = memoryStore.createLibrary(libNameInput.trim())
++                        switchOwner(id)
++                    } else {
++                        memoryStore.renameLibrary(activeOwner, libNameInput.trim())
++                    }
++                    showNewLib = false
++                    showRenameLib = false
++                }) { Text("好") }
++            },
++            dismissButton = {
++                TextButton(onClick = { showNewLib = false; showRenameLib = false }) { Text("取消") }
++            },
++        )
++    }
 +
 +    if (creating) {
 +        MemoryEditDialog(
@@ -22139,10 +22288,16 @@ index 0000000..5481734
 +        ) {
 +            item {
 +                // 库切换：下拉选，跟「颜色模式」一样；选过会记住
-+                val options = listOf("" to "全局") +
-+                    settings.assistants.map { it.id.toString() to it.name.ifBlank { "未命名" } }
++                val libraries by memoryStore.libraries.collectAsStateWithLifecycle()
++                // 进来时如果当前 id 不在库里 → 用第一个
++                androidx.compose.runtime.LaunchedEffect(libraries) {
++                    if (libraries.isNotEmpty() && libraries.none { it.id == activeOwner }) {
++                        switchOwner(libraries.first().id)
++                    }
++                }
++                val options = libraries.map { it.id to it.name }
 +                var expanded by remember { mutableStateOf(false) }
-+                val currentLabel = options.firstOrNull { it.first == activeOwner }?.second ?: "全局"
++                val currentLabel = options.firstOrNull { it.first == activeOwner }?.second ?: "没有库"
 +
 +                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
 +                    androidx.compose.material3.OutlinedButton(
@@ -22164,17 +22319,29 @@ index 0000000..5481734
 +                                },
 +                            )
 +                        }
++                        androidx.compose.material3.DropdownMenuItem(
++                            text = { Text("＋ 新建库…") },
++                            onClick = {
++                                expanded = false
++                                libNameInput = ""
++                                showNewLib = true
++                            },
++                        )
++                        androidx.compose.material3.DropdownMenuItem(
++                            text = { Text("改名当前库…") },
++                            onClick = {
++                                expanded = false
++                                libNameInput = currentLabel
++                                showRenameLib = true
++                            },
++                        )
 +                    }
 +                }
 +            }
 +
 +            item {
 +                Text(
-+                    text = if (activeOwner.isEmpty()) {
-+                        "全局记忆：所有助手都能看到（姓名、生日这类）。"
-+                    } else {
-+                        "这是「${settings.assistants.firstOrNull { it.id.toString() == activeOwner }?.name?.ifBlank { "未命名" } ?: ""}」自己的库，只有它能用。"
-+                    },
++                    text = "当前库：「${memoryStore.libraries.value.firstOrNull { it.id == activeOwner }?.name ?: "没有库"}」—— 绑到同一个库的助手都能用这套记忆（在助手设置里绑）。",
 +                    style = MaterialTheme.typography.bodySmall,
 +                    color = MaterialTheme.colorScheme.onSurfaceVariant,
 +                    modifier = Modifier.padding(horizontal = 16.dp),
@@ -26557,7 +26724,7 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..ef208c2
+index 0000000..1821031
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 @@ -0,0 +1,487 @@
@@ -26632,7 +26799,7 @@ index 0000000..ef208c2
 +    androidx.compose.runtime.LaunchedEffect(setting.conversationId) {
 +        val id = setting.conversationId
 +        conversationLabel = if (id.isBlank()) null else runCatching {
-+            conversationRepository.getConversationById(kotlin.uuid.Uuid.parse(id)).title.ifBlank { "未命名对话" }
++            conversationRepository.getConversationById(kotlin.uuid.Uuid.parse(id))?.title?.ifBlank { "未命名对话" }
 +        }.getOrNull()
 +    }
 +    var testing by remember { mutableStateOf(false) }
