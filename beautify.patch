@@ -3162,7 +3162,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..ead0393 100644
+index 205e822..69faa12 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -3511,16 +3511,20 @@ index 205e822..ead0393 100644
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -635,6 +850,8 @@ data class DisplaySetting(
+@@ -635,6 +850,12 @@ data class DisplaySetting(
      val pasteLongTextAsFile: Boolean = false,
      val pasteLongTextThreshold: Int = 1000,
      val sendOnEnter: Boolean = false,
++    /** 报错自动重试：生成失败（上游过载之类）就自动重新生成，直到成功 */
++    val autoRetryOnError: Boolean = false,
++    /** 自动重试最多几次 */
++    val autoRetryMax: Int = 30,
 +    // 消息延迟发送：>0 秒时，攒一段时间（输入框空着且停手）再一起发
 +    val messageSendDelaySeconds: Int = 0,
      val enableAutoScroll: Boolean = true,
      val enableLatexRendering: Boolean = true,
      val enableBlurEffect: Boolean = false,
-@@ -642,10 +859,291 @@ data class DisplaySetting(
+@@ -642,10 +863,291 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -6959,7 +6963,7 @@ index bc4a859..9f9df37 100644
              .setContentText(getString(R.string.notification_live_update_title))
              .setContentIntent(getConversationPendingIntent(conversationId))
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..0662780 100644
+index 22abacc..2f04dec 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -49,6 +49,7 @@ import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
@@ -7125,7 +7129,47 @@ index 22abacc..0662780 100644
                      }
                  },
                  assistant = assistant,
-@@ -933,8 +1021,17 @@ class ChatService(
+@@ -719,7 +807,9 @@ class ChatService(
+             addError(it, conversationId, title = context.getString(R.string.error_title_generation))
+             Logging.log(TAG, "handleMessageComplete: $it")
+             Logging.log(TAG, it.stackTraceToString())
++            maybeAutoRetry(conversationId)
+         }.onSuccess {
++            autoRetryCount.remove(conversationId)
+             val finalConversation = getConversationFlow(conversationId).value
+ 
+             sessionManager.launchWithSession(conversationId) {
+@@ -731,6 +821,29 @@ class ChatService(
+         }
+     }
+ 
++    // ---- 报错自动重试 ----
++
++    private val autoRetryCount = java.util.concurrent.ConcurrentHashMap<Uuid, Int>()
++
++    /** 生成失败 → 若开了「报错自动重试」，等 5 秒自动再来；次数按设置 */
++    private fun maybeAutoRetry(conversationId: Uuid) {
++        val ds = settingsStore.settingsFlow.value.displaySetting
++        if (!ds.autoRetryOnError) return
++        val n = (autoRetryCount[conversationId] ?: 0) + 1
++        if (n > ds.autoRetryMax.coerceIn(1, 100)) {
++            autoRetryCount.remove(conversationId)
++            return
++        }
++        autoRetryCount[conversationId] = n
++        appScope.launch {
++            kotlinx.coroutines.delay(5000L)
++            val conv = runCatching { getConversationFlow(conversationId).value }.getOrNull() ?: return@launch
++            val lastUser = conv.messageNodes.lastOrNull { it.currentMessage.role == MessageRole.USER }?.currentMessage
++                ?: return@launch
++            runCatching { regenerateAtMessage(conversationId, lastUser, true) }
++        }
++    }
++
+     // ---- 检查无效消息 ----
+ 
+     private fun checkInvalidMessages(conversationId: Uuid) {
+@@ -933,8 +1046,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -7144,7 +7188,7 @@ index 22abacc..0662780 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +1058,7 @@ class ChatService(
+@@ -961,7 +1083,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -7153,7 +7197,7 @@ index 22abacc..0662780 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1083,38 @@ class ChatService(
+@@ -986,15 +1108,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -7197,7 +7241,7 @@ index 22abacc..0662780 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1316,7 @@ class ChatService(
+@@ -1196,7 +1341,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -7206,7 +7250,7 @@ index 22abacc..0662780 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1327,11 @@ class ChatService(
+@@ -1207,7 +1352,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -24322,13 +24366,47 @@ index 0000000..0c415de
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
-index 46829be..9c9b758 100644
+index 46829be..9e57d33 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesGeneralPage.kt
-@@ -104,6 +104,89 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
+@@ -104,6 +104,123 @@ fun SettingPreferencesGeneralPage(vm: SettingVM = koinViewModel()) {
                              )
                          },
                      )
++                    item(
++                        headlineContent = { Text("报错自动重试") },
++                        supportingContent = { Text("生成失败（上游过载等）时自动点「重新生成」，直到出结果为止") },
++                        trailingContent = {
++                            Switch(
++                                checked = displaySetting.autoRetryOnError,
++                                onCheckedChange = {
++                                    updateDisplaySetting(displaySetting.copy(autoRetryOnError = it))
++                                }
++                            )
++                        },
++                    )
++                    if (displaySetting.autoRetryOnError) {
++                        item(
++                            headlineContent = { Text("最多自动重试几次") },
++                            supportingContent = {
++                                Row(
++                                    modifier = Modifier.fillMaxWidth(),
++                                    verticalAlignment = Alignment.CenterVertically,
++                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
++                                ) {
++                                    Slider(
++                                        value = displaySetting.autoRetryMax.toFloat(),
++                                        onValueChange = {
++                                            updateDisplaySetting(displaySetting.copy(autoRetryMax = it.roundToInt()))
++                                        },
++                                        valueRange = 1f..100f,
++                                        modifier = Modifier.weight(1f)
++                                    )
++                                    Text(text = "${displaySetting.autoRetryMax} 次")
++                                }
++                            },
++                        )
++                    }
 +                    item(
 +                        headlineContent = { Text("后台保活") },
 +                        supportingContent = {
