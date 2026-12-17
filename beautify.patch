@@ -5034,10 +5034,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..d1b5864
+index 0000000..03dff41
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,782 @@
+@@ -0,0 +1,788 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -5097,16 +5097,21 @@ index 0000000..d1b5864
 +    val forceAfterPasses: Int = 3,
 +    /** 夜里（23:00–7:00）把间隔拉长 */
 +    val quietAtNight: Boolean = true,
-+    val nightMinIntervalMinutes: Int = 180,
-+    val nightMaxIntervalMinutes: Int = 300,
++    val nightMinIntervalMinutes: Int = 120,
++    val nightMaxIntervalMinutes: Int = 120,
 +    /** 天气城市（留空 = 不注入天气） */
 +    val weatherCity: String = "",
 +) {
 +    fun normalized(): ProactiveMessageSetting {
 +        val lo = minIntervalMinutes.coerceIn(1, 24 * 60)
 +        val hi = maxIntervalMinutes.coerceIn(1, 24 * 60)
-+        val nlo = nightMinIntervalMinutes.coerceIn(1, 24 * 60)
-+        val nhi = nightMaxIntervalMinutes.coerceIn(1, 24 * 60)
++        var nlo = nightMinIntervalMinutes.coerceIn(1, 24 * 60)
++        var nhi = nightMaxIntervalMinutes.coerceIn(1, 24 * 60)
++        // 老默认值 3~5 小时 → 换新默认 2 小时（已存的也顺手迁一下）
++        if (nlo == 180 && nhi == 300) {
++            nlo = 120
++            nhi = 120
++        }
 +        return copy(
 +            minIntervalMinutes = minOf(lo, hi),
 +            maxIntervalMinutes = maxOf(lo, hi),
@@ -5489,6 +5494,7 @@ index 0000000..d1b5864
 +        } catch (e: Exception) {
 +            Log.w(TAG, "generate failed", e)
 +            _lastResult.value = "生成失败：${e.message}"
++            appendHeartbeat(false, "失败：" + (e.message ?: "").take(40))
 +            return null
 +        }
 +
@@ -26551,12 +26557,14 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..07e39f4
+index 0000000..ef208c2
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,459 @@
+@@ -0,0 +1,487 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
 +import androidx.compose.foundation.layout.Arrangement
 +import androidx.compose.foundation.layout.Column
 +import androidx.compose.foundation.layout.Row
@@ -26618,6 +26626,15 @@ index 0000000..07e39f4
 +    var pickingConversation by remember { mutableStateOf(false) }
 +    var conversationList by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
 +    var conversationLabel by remember { mutableStateOf<String?>(null) }
++    var showHeartbeatLog by remember { mutableStateOf(false) }
++
++    // 进来时把已绑定的对话名字查出来（不然只显示「自动」）
++    androidx.compose.runtime.LaunchedEffect(setting.conversationId) {
++        val id = setting.conversationId
++        conversationLabel = if (id.isBlank()) null else runCatching {
++            conversationRepository.getConversationById(kotlin.uuid.Uuid.parse(id)).title.ifBlank { "未命名对话" }
++        }.getOrNull()
++    }
 +    var testing by remember { mutableStateOf(false) }
 +    var testResult by remember { mutableStateOf<String?>(null) }
 +    val scope = rememberCoroutineScope()
@@ -26643,6 +26660,31 @@ index 0000000..07e39f4
 +            testResult = runCatching { runner.tick() ?: "" }
 +                .getOrElse { "失败：${it.message}" }
 +        }
++    }
++
++    if (showHeartbeatLog) {
++        val log = runner.heartbeatLog()
++        AlertDialog(
++            onDismissRequest = { showHeartbeatLog = false },
++            title = { Text("使用日志") },
++            text = {
++                if (log.isEmpty()) {
++                    Text("还没有记录")
++                } else {
++                    Column(
++                        modifier = Modifier.verticalScroll(rememberScrollState()),
++                        verticalArrangement = Arrangement.spacedBy(4.dp),
++                    ) {
++                        log.reversed().forEach { line ->
++                            Text(line, style = MaterialTheme.typography.bodySmall)
++                        }
++                    }
++                }
++            },
++            confirmButton = {
++                TextButton(onClick = { showHeartbeatLog = false }) { Text("好") }
++            },
++        )
 +    }
 +
 +    if (pickingAssistant) {
@@ -26768,7 +26810,7 @@ index 0000000..07e39f4
 +                    item(
 +                        headlineContent = { Text("夜里变稀") },
 +                        supportingContent = {
-+                            Text("23 点到 7 点之间，把间隔拉长到 3~5 小时，不吵你睡觉")
++                            Text("23 点到 7 点之间，把间隔拉长到 2 小时一次，不吵你睡觉")
 +                        },
 +                        trailingContent = {
 +                            Switch(
@@ -26882,18 +26924,10 @@ index 0000000..07e39f4
 +                        },
 +                    )
 +                    item(
-+                        headlineContent = { Text("心跳账") },
-+                        supportingContent = {
-+                            val log = runner.heartbeatLog()
-+                            if (log.isEmpty()) {
-+                                Text("还没有记录")
-+                            } else {
-+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-+                                    log.takeLast(12).reversed().forEach { line ->
-+                                        Text(line, style = MaterialTheme.typography.bodySmall)
-+                                    }
-+                                }
-+                            }
++                        headlineContent = { Text("使用日志") },
++                        supportingContent = { Text("心跳什么时候跑过、发了什么、沉默还是失败") },
++                        trailingContent = {
++                            TextButton(onClick = { showHeartbeatLog = true }) { Text("查看") }
 +                        },
 +                    )
 +                }
