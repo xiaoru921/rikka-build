@@ -32,21 +32,22 @@ index 25c4d85..e9da368 100644
      implementation(libs.jmdns)
  
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 449f263..0bba9c3 100644
+index 449f263..5e24a9b 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -3,7 +3,10 @@
+@@ -3,7 +3,11 @@
    xmlns:tools="http://schemas.android.com/tools">
  
    <uses-permission android:name="android.permission.INTERNET" />
 +  <!-- Shizuku：借系统权限跑 shell 命令 -->
 +  <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
    <uses-permission android:name="android.permission.CAMERA" />
++  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 +  <uses-permission android:name="android.permission.READ_SMS" />
    <uses-permission android:name="android.permission.RECORD_AUDIO" />
    <uses-permission
      android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-@@ -13,6 +16,10 @@
+@@ -13,6 +17,10 @@
    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -57,7 +58,7 @@ index 449f263..0bba9c3 100644
    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-@@ -54,6 +61,7 @@
+@@ -54,6 +62,7 @@
      android:enableOnBackInvokedCallback="true"
      android:fullBackupContent="@xml/backup_rules"
      android:icon="@mipmap/ic_launcher"
@@ -65,7 +66,7 @@ index 449f263..0bba9c3 100644
      android:label="@string/app_name"
      android:supportsRtl="true"
      android:theme="@style/Theme.Rikkahub"
-@@ -64,6 +72,21 @@
+@@ -64,6 +73,21 @@
        android:exported="false"
        android:label="@string/title_activity_safe_mode"
        android:theme="@style/Theme.Rikkahub" />
@@ -87,7 +88,7 @@ index 449f263..0bba9c3 100644
      <activity
        android:name=".RouteActivity"
        android:configChanges="keyboardHidden|orientation|screenSize"
-@@ -118,10 +141,22 @@
+@@ -118,10 +142,22 @@
        android:name="com.yalantis.ucrop.UCropActivity"
        android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
  
@@ -110,10 +111,14 @@ index 449f263..0bba9c3 100644
      <service
        android:name=".service.WebServerService"
        android:exported="false"
-@@ -131,6 +166,27 @@
+@@ -131,6 +167,31 @@
          android:value="local web server for LLM chat UI" />
      </service>
  
++    <service
++      android:name=".service.TaskOverlayService"
++      android:exported="false" />
++
 +    <service
 +      android:name=".service.MeteorAccessibilityService"
 +      android:exported="true"
@@ -138,7 +143,7 @@ index 449f263..0bba9c3 100644
      <provider
        android:name="androidx.core.content.FileProvider"
        android:authorities="${applicationId}.fileprovider"
-@@ -160,6 +216,14 @@
+@@ -160,6 +221,14 @@
          android:value="androidx.startup"
          tools:node="remove" />
      </provider>
@@ -2369,7 +2374,7 @@ index 0000000..58256ec
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
-index 8cbf970..363592a 100644
+index 8cbf970..7d06678 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 @@ -27,7 +27,9 @@ class InvalidMcpServerNamesException(val names: List<String>) :
@@ -2390,7 +2395,7 @@ index 8cbf970..363592a 100644
      ): List<Tool> = buildList {
          if (assistant.enableMemory) {
              val memoryAssistantId = if (assistant.useGlobalMemory) {
-@@ -56,10 +59,50 @@ class ChatToolFactory(
+@@ -56,10 +59,51 @@ class ChatToolFactory(
                  )
              )
          }
@@ -2433,6 +2438,7 @@ index 8cbf970..363592a 100644
 +            if (d.sysToolAppSwitch) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.AppSwitch)
 +            if (d.sysToolNotifications) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Notifications)
 +            if (d.sysToolPullBack) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.PullBack)
++            if (d.sysToolTask) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Task)
 +        }
 +        addAll(localTools.getTools(assistant.localTools + sysTools))
 +        if (settings.displaySetting.sysToolLockChat && conversationId != null) {
@@ -2442,7 +2448,7 @@ index 8cbf970..363592a 100644
          if (assistant.enableRecentChatsReference) {
              addAll(createConversationTools(conversationRepository, assistant.id))
          }
-@@ -74,17 +117,16 @@ class ChatToolFactory(
+@@ -74,17 +118,16 @@ class ChatToolFactory(
          }
  
          val mcpTools = mcpManager.getAllAvailableTools()
@@ -3603,6 +3609,210 @@ index 0000000..eebb6a4
 +        )
 +    )
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/TaskTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/TaskTool.kt
+new file mode 100644
+index 0000000..741898f
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/TaskTool.kt
+@@ -0,0 +1,198 @@
++/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.data.ai.tools
++
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import kotlinx.serialization.json.putJsonObject
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.rikkahub.data.datastore.SettingsStore
++import me.rerere.rikkahub.data.datastore.TaskSetting
++import org.koin.java.KoinJavaComponent.getKoin
++import android.content.Context
++
++fun createTaskTool(context: Context): Tool = Tool(
++    name = "task",
++    description = "发布一个任务弹窗给用户。弹窗显示任务内容、类型和倒计时，超时会按你填写的惩罚处理。用户需要提交（文字或拍照）给你审核，审核通过才算完成。用于监督吃饭、喝水、睡觉、写作业、吃药等。",
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("content") {
++                    put("type", "string")
++                    put("description", "任务内容，例如\"现在去喝水\"\"今晚12点前睡觉\"")
++                }
++                putJsonObject("type") {
++                    put("type", "string")
++                    put("description", "任务类型：text（文字提交）或 photo（拍照提交）。默认 text。")
++                }
++                putJsonObject("deadline_minutes") {
++                    put("type", "integer")
++                    put("description", "截止时间（分钟），正整数。例如 30 表示 30 分钟内完成。")
++                }
++                putJsonObject("punishment") {
++                    put("type", "string")
++                    put("description", "超时后的惩罚，由你自己定，例如\"锁抖音30分钟\"\"切回Emyth\"。可选。")
++                }
++            },
++            required = listOf("content", "deadline_minutes")
++        )
++    },
++    execute = { args ->
++        val params = args.jsonObject
++        val content = params["content"]?.jsonPrimitive?.contentOrNull ?: ""
++        val type = params["type"]?.jsonPrimitive?.contentOrNull ?: "text"
++        val deadlineMinutes = params["deadline_minutes"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
++        val punishment = params["punishment"]?.jsonPrimitive?.contentOrNull ?: ""
++
++        if (content.isBlank()) {
++            return@Tool listOf(UIMessagePart.Text(
++                buildJsonObject { put("success", false); put("error", "content 不能为空") }.toString()
++            ))
++        }
++        if (deadlineMinutes == null || deadlineMinutes <= 0) {
++            return@Tool listOf(UIMessagePart.Text(
++                buildJsonObject { put("success", false); put("error", "deadline_minutes 必须是正整数") }.toString()
++            ))
++        }
++
++        try {
++            val store = getKoin().get<SettingsStore>()
++            val deadline = System.currentTimeMillis() + deadlineMinutes * 60_000
++            val resolvedType = if (type == "photo") "photo" else "text"
++            store.update {
++                it.copy(taskSetting = it.taskSetting.copy(
++                    content = content,
++                    type = resolvedType,
++                    deadlineMillis = deadline,
++                    punishment = punishment,
++                    submission = "",
++                    submittedAt = 0,
++                    status = "pending",
++                ))
++            }
++            try {
++                me.rerere.rikkahub.data.service.TaskOverlayService.show(context)
++            } catch (e: Exception) {
++                android.util.Log.w("TaskTool", "启动任务弹窗失败", e)
++            }
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", true)
++                    put("deadline_millis", deadline)
++                    put("deadline_minutes", deadlineMinutes)
++                    put("type", resolvedType)
++                    put("punishment", punishment)
++                    put("result", "任务已发布：$content，截止 $deadlineMinutes 分钟后，超时惩罚：${punishment.ifBlank { "无" }}")
++                }.toString()
++            ))
++        } catch (e: Exception) {
++            listOf(UIMessagePart.Text(
++                buildJsonObject { put("success", false); put("error", e.message ?: "Unknown error") }.toString()
++            ))
++        }
++    }
++)
++
++fun createTaskStatusTool(): Tool = Tool(
++    name = "task_status",
++    description = "查看当前任务弹窗的状态：进行中/待审核/已完成，以及任务内容、类型、截止时间、提交内容等。用于判断用户是否提交、是否超时。",
++    parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
++    execute = { _ ->
++        try {
++            val store = getKoin().get<SettingsStore>()
++            val task = store.settingsFlow.value.taskSetting
++            val now = System.currentTimeMillis()
++            val expired = task.status == "pending" && task.deadlineMillis > 0 && now > task.deadlineMillis
++            val textPart = UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", true)
++                    put("status", task.status)
++                    put("content", task.content)
++                    put("type", task.type)
++                    put("deadline_millis", task.deadlineMillis)
++                    put("punishment", task.punishment)
++                    put("submission", task.submission)
++                    put("submitted_at", task.submittedAt)
++                    put("expired", expired)
++                    put("remaining_minutes", if (task.deadlineMillis > 0) ((task.deadlineMillis - now) / 60_000).coerceAtLeast(0) else 0)
++                }.toString()
++            )
++            if (task.submission.startsWith("file://")) {
++                listOf(textPart, UIMessagePart.Image(url = task.submission))
++            } else {
++                listOf(textPart)
++            }
++        } catch (e: Exception) {
++            listOf(UIMessagePart.Text(
++                buildJsonObject { put("success", false); put("error", e.message ?: "Unknown error") }.toString()
++            ))
++        }
++    }
++)
++
++fun createTaskReviewTool(): Tool = Tool(
++    name = "task_review",
++    description = "审核用户提交的任务。approved=true 表示通过（任务完成，弹窗解除）；false 表示拒绝（可附 feedback 说明原因，用户需重新提交）。",
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("approved") {
++                    put("type", "boolean")
++                    put("description", "是否通过审核")
++                }
++                putJsonObject("feedback") {
++                    put("type", "string")
++                    put("description", "拒绝时给用户的说明，可选")
++                }
++            },
++            required = listOf("approved")
++        )
++    },
++    execute = { args ->
++        val params = args.jsonObject
++        val approved = params["approved"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
++        val feedback = params["feedback"]?.jsonPrimitive?.contentOrNull ?: ""
++
++        if (approved == null) {
++            return@Tool listOf(UIMessagePart.Text(
++                buildJsonObject { put("success", false); put("error", "approved 必须是布尔值") }.toString()
++            ))
++        }
++
++        try {
++            val store = getKoin().get<SettingsStore>()
++            val task = store.settingsFlow.value.taskSetting
++            if (task.status != "submitted") {
++                return@Tool listOf(UIMessagePart.Text(
++                    buildJsonObject { put("success", false); put("error", "当前没有待审核的提交（status=${task.status}）") }.toString()
++                ))
++            }
++            val newStatus = if (approved) "approved" else "rejected"
++            store.update {
++                it.copy(taskSetting = task.copy(status = newStatus))
++            }
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", true)
++                    put("approved", approved)
++                    put("status", newStatus)
++                    put("feedback", feedback)
++                    put("result", if (approved) "任务已通过，弹窗解除" else "任务被拒绝：${feedback.ifBlank { "未说明原因" }}")
++                }.toString()
++            ))
++        } catch (e: Exception) {
++            listOf(UIMessagePart.Text(
++                buildJsonObject { put("success", false); put("error", e.message ?: "Unknown error") }.toString()
++            ))
++        }
++    }
++)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ToastTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ToastTool.kt
 new file mode 100644
 index 0000000..47f0708
@@ -3694,10 +3904,10 @@ index 0000000..47f0708
 +)
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
-index d56ae42..1482de9 100644
+index d56ae42..2651197 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
-@@ -32,4 +32,48 @@ sealed class LocalToolOption {
+@@ -32,4 +32,52 @@ sealed class LocalToolOption {
      @Serializable
      @SerialName("calendar")
      data object Calendar : LocalToolOption()
@@ -3745,12 +3955,16 @@ index d56ae42..1482de9 100644
 +    @Serializable
 +    @SerialName("pull_back")
 +    data object PullBack : LocalToolOption()
++
++    @Serializable
++    @SerialName("task")
++    data object Task : LocalToolOption()
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
-index aa90278..10013ab 100644
+index aa90278..9ad3f25 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
-@@ -28,6 +28,19 @@ class LocalTools(
+@@ -28,6 +28,22 @@ class LocalTools(
  
      val calendarCreateTool by lazy { buildCalendarCreateTool(context) }
  
@@ -3766,11 +3980,14 @@ index aa90278..10013ab 100644
 +    val getDeviceEventsTool by lazy { me.rerere.rikkahub.data.ai.tools.createGetDeviceEventsTool(context) }
 +    val enablePullBackTool by lazy { me.rerere.rikkahub.data.ai.tools.createEnablePullBackTool(context) }
 +    val disablePullBackTool by lazy { me.rerere.rikkahub.data.ai.tools.createDisablePullBackTool(context) }
++    val taskTool by lazy { me.rerere.rikkahub.data.ai.tools.createTaskTool(context) }
++    val taskStatusTool by lazy { me.rerere.rikkahub.data.ai.tools.createTaskStatusTool() }
++    val taskReviewTool by lazy { me.rerere.rikkahub.data.ai.tools.createTaskReviewTool() }
 +
      fun getTools(options: List<LocalToolOption>): List<Tool> {
          val tools = mutableListOf<Tool>()
          if (options.contains(LocalToolOption.JavascriptEngine)) {
-@@ -52,6 +65,16 @@ class LocalTools(
+@@ -52,6 +68,17 @@ class LocalTools(
              tools.add(calendarQueryTool)
              tools.add(calendarCreateTool)
          }
@@ -3784,6 +4001,7 @@ index aa90278..10013ab 100644
 +        if (options.contains(LocalToolOption.AppSwitch)) tools.add(appSwitchTool)
 +        if (options.contains(LocalToolOption.Notifications)) tools.add(notificationsTool)
 +        if (options.contains(LocalToolOption.PullBack)) { tools.add(getDeviceEventsTool); tools.add(enablePullBackTool); tools.add(disablePullBackTool) }
++        if (options.contains(LocalToolOption.Task)) { tools.add(taskTool); tools.add(taskStatusTool); tools.add(taskReviewTool) }
          return tools
      }
  }
@@ -4483,7 +4701,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..236bedf 100644
+index 205e822..29834a6 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -4502,15 +4720,17 @@ index 205e822..236bedf 100644
  import me.rerere.rikkahub.data.model.Avatar
  import me.rerere.rikkahub.data.model.InjectionPosition
  import me.rerere.rikkahub.data.model.Lorebook
-@@ -83,6 +85,7 @@ class SettingsStore(
+@@ -82,7 +84,9 @@ class SettingsStore(
+         val THEME_ID = stringPreferencesKey("theme_id")
          val CUSTOM_THEMES = stringPreferencesKey("custom_themes")
          val DISPLAY_SETTING = stringPreferencesKey("display_setting")
++        val TASK_SETTING = stringPreferencesKey("task_setting")
          val NETWORK_SETTING = stringPreferencesKey("network_setting")
 +        val GLOBAL_REGEXES = stringPreferencesKey("global_regexes")
          val DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
  
          // 模型选择
-@@ -144,6 +147,11 @@ class SettingsStore(
+@@ -144,6 +148,11 @@ class SettingsStore(
          val MODE_INJECTIONS = stringPreferencesKey("mode_injections")
          val LOREBOOKS = stringPreferencesKey("lorebooks")
          val QUICK_MESSAGES = stringPreferencesKey("quick_messages")
@@ -4522,15 +4742,17 @@ index 205e822..236bedf 100644
  
          // 备份提醒
          val BACKUP_REMINDER_CONFIG = stringPreferencesKey("backup_reminder_config")
-@@ -168,6 +176,7 @@ class SettingsStore(
+@@ -167,7 +176,9 @@ class SettingsStore(
+                 preferences[CUSTOM_THEMES] = JsonInstant.encodeToString(settings.customThemes)
                  preferences[DEVELOPER_MODE] = settings.developerMode
                  preferences[DISPLAY_SETTING] = JsonInstant.encodeToString(settings.displaySetting)
++                preferences[TASK_SETTING] = JsonInstant.encodeToString(settings.taskSetting)
                  preferences[NETWORK_SETTING] = JsonInstant.encodeToString(settings.networkSetting)
 +                preferences[GLOBAL_REGEXES] = JsonInstant.encodeToString(settings.globalRegexes)
  
                  preferences[FAVORITE_MODELS] = JsonInstant.encodeToString(settings.favoriteModels)
                  preferences[SELECT_MODEL] = settings.chatModelId.toString()
-@@ -210,6 +219,9 @@ class SettingsStore(
+@@ -210,6 +221,9 @@ class SettingsStore(
                  preferences[MODE_INJECTIONS] = JsonInstant.encodeToString(settings.modeInjections)
                  preferences[LOREBOOKS] = JsonInstant.encodeToString(settings.lorebooks)
                  preferences[QUICK_MESSAGES] = JsonInstant.encodeToString(settings.quickMessages)
@@ -4540,7 +4762,7 @@ index 205e822..236bedf 100644
                  preferences[WEB_SERVER_ENABLED] = settings.webServerEnabled
                  preferences[WEB_SERVER_PORT] = settings.webServerPort
                  preferences[WEB_SERVER_JWT_ENABLED] = settings.webServerJwtEnabled
-@@ -268,7 +280,12 @@ class SettingsStore(
+@@ -268,7 +282,15 @@ class SettingsStore(
                      JsonInstant.decodeFromString(it)
                  } ?: emptyList(),
                  developerMode = preferences[DEVELOPER_MODE] == true,
@@ -4548,13 +4770,16 @@ index 205e822..236bedf 100644
 +                displaySetting = JsonInstant
 +                    .decodeFromString<DisplaySetting>(preferences[DISPLAY_SETTING] ?: "{}")
 +                    .migrateExcerptSizes(),
++                taskSetting = preferences[TASK_SETTING]?.let {
++                    JsonInstant.decodeFromString<TaskSetting>(it)
++                } ?: TaskSetting(),
 +                globalRegexes = preferences[GLOBAL_REGEXES]?.let {
 +                    JsonInstant.decodeFromString<List<RegexScript>>(it)
 +                } ?: emptyList(),
                  networkSetting = JsonInstant.decodeFromString(preferences[NETWORK_SETTING] ?: "{}"),
                  searchServices = preferences[SEARCH_SERVICES]?.let {
                      JsonInstant.decodeFromString(it)
-@@ -305,6 +322,15 @@ class SettingsStore(
+@@ -305,6 +327,15 @@ class SettingsStore(
                  quickMessages = preferences[QUICK_MESSAGES]?.let {
                      JsonInstant.decodeFromString(it)
                  } ?: emptyList(),
@@ -4570,7 +4795,7 @@ index 205e822..236bedf 100644
                  webServerEnabled = preferences[WEB_SERVER_ENABLED] == true,
                  webServerPort = preferences[WEB_SERVER_PORT] ?: 8080,
                  webServerJwtEnabled = preferences[WEB_SERVER_JWT_ENABLED] == true,
-@@ -334,12 +360,8 @@ class SettingsStore(
+@@ -334,12 +365,8 @@ class SettingsStore(
                      )
                  } else provider
              }.toMutableList()
@@ -4585,7 +4810,7 @@ index 205e822..236bedf 100644
              val ttsProviders = it.ttsProviders.ifEmpty { DEFAULT_TTS_PROVIDERS }.toMutableList()
              DEFAULT_TTS_PROVIDERS.forEach { defaultTTSProvider ->
                  if (ttsProviders.none { provider -> provider.id == defaultTTSProvider.id }) {
-@@ -406,6 +428,7 @@ class SettingsStore(
+@@ -406,6 +433,7 @@ class SettingsStore(
                  modeInjections = settings.modeInjections.distinctBy { it.id },
                  lorebooks = settings.lorebooks.distinctBy { it.id },
                  quickMessages = settings.quickMessages.distinctBy { it.id },
@@ -4593,10 +4818,11 @@ index 205e822..236bedf 100644
              )
          }
          .onEach {
-@@ -524,6 +547,16 @@ data class Settings(
+@@ -524,6 +552,17 @@ data class Settings(
      val customThemes: List<CustomTheme> = emptyList(),
      val developerMode: Boolean = false,
      val displaySetting: DisplaySetting = DisplaySetting(),
++    val taskSetting: TaskSetting = TaskSetting(),
 +    // 全局正则：跟助手无关的一套脚本，所有会话共用（酒馆语义，见 data/st/regex）
 +    val globalRegexes: List<RegexScript> = emptyList(),
 +    // 已废弃：记忆库现在存在 MemoryStore（独立文件），这里留着只是为了不破坏旧存档
@@ -4610,7 +4836,7 @@ index 205e822..236bedf 100644
      val networkSetting: NetworkSetting = NetworkSetting(),
      val favoriteModels: List<Uuid> = emptyList(),
      val chatModelId: Uuid = Uuid.random(),
-@@ -558,6 +591,11 @@ data class Settings(
+@@ -558,6 +597,11 @@ data class Settings(
      val modeInjections: List<PromptInjection.ModeInjection> = DEFAULT_MODE_INJECTIONS,
      val lorebooks: List<Lorebook> = emptyList(),
      val quickMessages: List<QuickMessage> = emptyList(),
@@ -4622,7 +4848,7 @@ index 205e822..236bedf 100644
      val webServerEnabled: Boolean = false,
      val webServerPort: Int = 8080,
      val webServerJwtEnabled: Boolean = false,
-@@ -582,6 +620,76 @@ data class NetworkSetting(
+@@ -582,6 +626,76 @@ data class NetworkSetting(
      val enableAutoRetry: Boolean = true,
  )
  
@@ -4699,7 +4925,7 @@ index 205e822..236bedf 100644
  @Serializable
  enum class ChatFontFamily {
      @SerialName("default")
-@@ -595,6 +703,16 @@ enum class ChatFontFamily {
+@@ -595,6 +709,16 @@ enum class ChatFontFamily {
      CUSTOM,
  }
  
@@ -4716,7 +4942,7 @@ index 205e822..236bedf 100644
  @Serializable
  enum class BackgroundEffectType {
      @SerialName("blur")
-@@ -604,17 +722,114 @@ enum class BackgroundEffectType {
+@@ -604,17 +728,114 @@ enum class BackgroundEffectType {
      GLASS,
  }
  
@@ -4832,7 +5058,7 @@ index 205e822..236bedf 100644
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -635,6 +850,24 @@ data class DisplaySetting(
+@@ -635,6 +856,25 @@ data class DisplaySetting(
      val pasteLongTextAsFile: Boolean = false,
      val pasteLongTextThreshold: Int = 1000,
      val sendOnEnter: Boolean = false,
@@ -4848,6 +5074,7 @@ index 205e822..236bedf 100644
 +    val sysToolNotifications: Boolean = false,
 +    val sysToolLockChat: Boolean = false,
 +    val sysToolPullBack: Boolean = false,
++    val sysToolTask: Boolean = false,
 +    /** 报错自动重试：生成失败（上游过载之类）就自动重新生成，直到成功 */
 +    val autoRetryOnError: Boolean = false,
 +    /** 自动重试最多几次 */
@@ -4857,7 +5084,7 @@ index 205e822..236bedf 100644
      val enableAutoScroll: Boolean = true,
      val enableLatexRendering: Boolean = true,
      val enableBlurEffect: Boolean = false,
-@@ -642,10 +875,291 @@ data class DisplaySetting(
+@@ -642,10 +882,291 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -5149,6 +5376,43 @@ index 205e822..236bedf 100644
  @Serializable
  data class WebDavConfig(
      val url: String = "",
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/TaskSetting.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/TaskSetting.kt
+new file mode 100644
+index 0000000..421a4b1
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/TaskSetting.kt
+@@ -0,0 +1,31 @@
++/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package dev.emyth.app.data.datastore
++
++import kotlinx.serialization.Serializable
++
++@Serializable
++data class TaskSetting(
++    // 任务内容
++    val content: String = "",
++    // 任务类型: text（文字提交）/ photo（拍照提交）
++    val type: String = "text",
++    // 截止时间戳（毫秒），0 表示无任务
++    val deadlineMillis: Long = 0,
++    // 惩罚描述（超时后 AI 执行的惩罚，由 AI 发布任务时自己填）
++    val punishment: String = "",
++    // 提交内容（文字提交的内容，或拍照提交的图片本地路径）
++    val submission: String = "",
++    // 提交时间戳
++    val submittedAt: Long = 0,
++    // 任务状态: none / pending(进行中) / submitted(待审核) / approved(已通过) / rejected(已拒绝)
++    val status: String = "none",
++    // 自定义 UI 颜色（背景 / 按钮 / 倒计时文字）
++    val backgroundColor: Long? = null,
++    val buttonColor: Long? = null,
++    val countdownColor: Long? = null,
++)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt b/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt
 index 296fbdc..f626a25 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/db/AppDatabase.kt
@@ -9630,6 +9894,375 @@ index 0000000..34bcc84
 +    }
 +
 +    override fun onInterrupt() {}
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/service/TaskOverlayService.kt b/app/src/main/java/me/rerere/rikkahub/service/TaskOverlayService.kt
+new file mode 100644
+index 0000000..269813e
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/service/TaskOverlayService.kt
+@@ -0,0 +1,363 @@
++/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.service
++
++import android.app.Service
++import android.content.Context
++import android.content.Intent
++import android.graphics.PixelFormat
++import android.graphics.drawable.GradientDrawable
++import android.os.Build
++import android.os.Handler
++import android.os.IBinder
++import android.os.Looper
++import android.provider.Settings
++import android.util.TypedValue
++import android.view.Gravity
++import android.view.View
++import android.view.WindowManager
++import android.widget.LinearLayout
++import android.widget.TextView
++import androidx.core.content.ContextCompat
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.launch
++import me.rerere.rikkahub.CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID
++import me.rerere.rikkahub.R
++import me.rerere.rikkahub.data.datastore.SettingsStore
++import android.util.Log
++import android.widget.EditText
++import android.app.AlertDialog
++import java.io.File
++import me.rerere.rikkahub.ui.components.ui.toComposeColor
++import androidx.compose.ui.graphics.toArgb
++import org.koin.java.KoinJavaComponent.getKoin
++import me.rerere.rikkahub.data.datastore.getCurrentAssistant
++import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.distinctUntilChanged
++
++/**
++ * 任务弹窗服务：小悬浮条浮在屏幕顶部，显示任务内容 + 倒计时 + 完成按钮。
++ * 不抢焦点（FLAG_NOT_FOCUSABLE），底下对话框照常可见、可打字。
++ * 用户点「完成」后状态变 submitted，等 AI 审核；AI 审核通过后发 ACTION_DISMISS 移除。
++ */
++class TaskOverlayService : Service() {
++
++    companion object {
++        private const val TAG = "TaskOverlayService"
++        const val ACTION_DISMISS = "me.rerere.rikkahub.DISMISS_TASK_OVERLAY"
++        private const val FOREGROUND_NOTIF_ID = 20004
++
++        fun show(context: Context) {
++            val intent = Intent(context, TaskOverlayService::class.java)
++            ContextCompat.startForegroundService(context, intent)
++        }
++
++        fun dismiss(context: Context) {
++            val intent = Intent(context, TaskOverlayService::class.java).apply {
++                action = ACTION_DISMISS
++            }
++            context.startService(intent)
++        }
++    }
++
++    private lateinit var windowManager: WindowManager
++    private var overlayView: View? = null
++    private var layoutParams: WindowManager.LayoutParams? = null
++    private var countdownText: TextView? = null
++    private var containerBg: GradientDrawable? = null
++    private var doneBtnBg: GradientDrawable? = null
++    private val handler = Handler(Looper.getMainLooper())
++    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
++
++    private val tickRunnable = object : Runnable {
++        override fun run() {
++            updateCountdown()
++            handler.postDelayed(this, 1000)
++        }
++    }
++
++    override fun onCreate() {
++        super.onCreate()
++        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
++    }
++
++    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++        if (intent?.action == ACTION_DISMISS) {
++            stopSelf()
++            return START_NOT_STICKY
++        }
++        startForegroundCompat()
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
++            stopSelf()
++            return START_NOT_STICKY
++        }
++        removeOverlayInternal()
++        showOverlay()
++        handler.removeCallbacks(tickRunnable)
++        handler.post(tickRunnable)
++        return START_NOT_STICKY
++    }
++
++    override fun onBind(intent: Intent?): IBinder? = null
++
++    override fun onDestroy() {
++        super.onDestroy()
++        handler.removeCallbacks(tickRunnable)
++        removeOverlayInternal()
++    }
++
++    private fun startForegroundCompat() {
++        val notification = androidx.core.app.NotificationCompat.Builder(this, CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID)
++            .setContentTitle("Emyth有任务等你完成…")
++            .setSmallIcon(R.drawable.small_icon)
++            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_MIN)
++            .setOngoing(true)
++            .build()
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
++            startForeground(FOREGROUND_NOTIF_ID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
++        } else {
++            startForeground(FOREGROUND_NOTIF_ID, notification)
++        }
++    }
++
++    private fun showOverlay() {
++        val task = getKoin().get<SettingsStore>().settingsFlow.value.taskSetting
++        val bgColor = task.backgroundColor?.toComposeColor()?.toArgb()
++            ?: android.graphics.Color.parseColor("#FF2D2D3A")
++        val btnColor = task.buttonColor?.toComposeColor()?.toArgb()
++            ?: android.graphics.Color.parseColor("#FF7C5CFF")
++        val cdColor = task.countdownColor?.toComposeColor()?.toArgb()
++            ?: android.graphics.Color.parseColor("#FFFF5C5C")
++
++        val container = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            gravity = Gravity.CENTER_HORIZONTAL
++            val pad = dp(12)
++            setPadding(pad, dp(10), pad, dp(10))
++            background = GradientDrawable().apply {
++                cornerRadius = dp(18).toFloat()
++                setColor(bgColor)
++            }.also { containerBg = it }
++        }
++
++        val taskText = TextView(this).apply {
++            text = task.content
++            setTextColor(android.graphics.Color.WHITE)
++            textSize = 14f
++            maxWidth = dp(300)
++            setPadding(0, 0, 0, dp(8))
++        }
++
++        countdownText = TextView(this).apply {
++            setTextColor(cdColor)
++            textSize = 13f
++            setTypeface(null, android.graphics.Typeface.BOLD)
++            setPadding(0, 0, dp(10), 0)
++        }
++
++        val doneButton = TextView(this).apply {
++            text = if (task.type == "photo") "拍照" else "提交"
++            setTextColor(android.graphics.Color.WHITE)
++            textSize = 13f
++            setTypeface(null, android.graphics.Typeface.BOLD)
++            gravity = Gravity.CENTER
++            setPadding(dp(12), dp(6), dp(12), dp(6))
++            background = GradientDrawable().apply {
++                cornerRadius = dp(14).toFloat()
++                setColor(btnColor)
++            }.also { doneBtnBg = it }
++            setOnClickListener {
++                if (task.type == "photo") {
++                    takePhotoAndSubmit()
++                } else {
++                    showTextInputDialog()
++                }
++            }
++        }
++
++        val bottomRow = LinearLayout(this).apply {
++            orientation = LinearLayout.HORIZONTAL
++            gravity = Gravity.CENTER_VERTICAL
++        }
++        bottomRow.addView(countdownText)
++        bottomRow.addView(doneButton)
++        container.addView(taskText)
++        container.addView(bottomRow)
++
++        overlayView = container
++        layoutParams = WindowManager.LayoutParams(
++            WindowManager.LayoutParams.WRAP_CONTENT,
++            WindowManager.LayoutParams.WRAP_CONTENT,
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
++                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
++            else WindowManager.LayoutParams.TYPE_PHONE,
++            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
++            PixelFormat.TRANSLUCENT,
++        ).apply {
++            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
++            y = dp(60)
++        }
++
++        try {
++            windowManager.addView(container, layoutParams)
++        } catch (e: Exception) {
++            android.util.Log.e(TAG, "addView 失败", e)
++        }
++
++        updateCountdown()
++        observeColors()
++    }
++
++    /** 监听颜色设置变化，实时刷新悬浮条颜色 */
++    private fun observeColors() {
++        scope.launch {
++            getKoin().get<SettingsStore>().settingsFlow
++                .map { it.taskSetting }
++                .distinctUntilChanged()
++                .collect { task ->
++                    task.backgroundColor?.toComposeColor()?.toArgb()?.let { containerBg?.setColor(it) }
++                    task.buttonColor?.toComposeColor()?.toArgb()?.let { doneBtnBg?.setColor(it) }
++                    task.countdownColor?.toComposeColor()?.toArgb()?.let { countdownText?.setTextColor(it) }
++                }
++        }
++    }
++
++    private fun updateCountdown() {
++        val task = getKoin().get<SettingsStore>().settingsFlow.value.taskSetting
++        val remaining = task.deadlineMillis - System.currentTimeMillis()
++        val text = if (task.status == "pending") {
++            if (remaining > 0) {
++                val m = (remaining / 60_000).coerceAtLeast(0)
++                val s = ((remaining % 60_000) / 1000).coerceAtLeast(0)
++                "剩 ${m}分${s.toString().padStart(2, '0')}秒"
++            } else {
++                "已超时"
++            }
++        } else {
++            ""
++        }
++        countdownText?.text = text
++        // 超时或已审核完，自动移除
++        val shouldRemove = task.status == "approved" || task.status == "none" ||
++            (task.status == "pending" && remaining <= 0 && task.deadlineMillis > 0)
++        if (shouldRemove) {
++            // 超时且还没提交：执行惩罚（锁软件）
++            if (task.status == "pending" && remaining <= 0 && task.deadlineMillis > 0) {
++                applyPunishment(task.punishment)
++            }
++            stopSelf()
++        }
++    }
++
++    private fun removeOverlayInternal() {
++        if (overlayView != null) {
++            try {
++                windowManager.removeView(overlayView)
++            } catch (_: Exception) {
++            }
++            overlayView = null
++        }
++    }
++
++    /** 文字提交：弹输入框，输入后提交 */
++    private fun showTextInputDialog() {
++        val editText = EditText(this).apply {
++            val assistantName = runCatching { getKoin().get<SettingsStore>().settingsFlow.value.getCurrentAssistant().name }.getOrNull().orEmpty()
++            hint = if (assistantName.isNotBlank()) "写点什么，让 $assistantName 审核" else "写点什么，提交审核"
++            setTextColor(android.graphics.Color.WHITE)
++            setHintTextColor(android.graphics.Color.GRAY)
++            setPadding(dp(16), dp(12), dp(16), dp(12))
++        }
++        val dialog = AlertDialog.Builder(this)
++            .setTitle("提交任务")
++            .setView(editText)
++            .setPositiveButton("提交") { _, _ ->
++                val text = editText.text.toString().trim()
++                if (text.isNotBlank()) {
++                    scope.launch {
++                        val store = getKoin().get<SettingsStore>()
++                        store.update { s ->
++                            s.copy(taskSetting = s.taskSetting.copy(
++                                submission = text,
++                                submittedAt = System.currentTimeMillis(),
++                                status = "submitted",
++                            ))
++                        }
++                    }
++                    stopSelf()
++                }
++            }
++            .setNegativeButton("取消", null)
++            .create()
++        dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
++        dialog.show()
++    }
++
++    /** 拍照提交：调相机拍照，存图后提交（file:// 路径） */
++    private fun takePhotoAndSubmit() {
++        scope.launch {
++            val cameraService = CameraService(this@TaskOverlayService)
++            val result = runCatching {
++                kotlinx.coroutines.runBlocking { cameraService.capturePhoto(useFrontCamera = false, enableFlash = false) }
++            }.getOrNull()
++            if (result != null && result.success && result.imageData != null) {
++                val file = File(filesDir, "task_photo_${System.currentTimeMillis()}.jpg")
++                runCatching { file.outputStream().use { it.write(result.imageData) } }
++                val store = getKoin().get<SettingsStore>()
++                store.update { s ->
++                    s.copy(taskSetting = s.taskSetting.copy(
++                        submission = "file://${file.absolutePath}",
++                        submittedAt = System.currentTimeMillis(),
++                        status = "submitted",
++                    ))
++                }
++                stopSelf()
++            }
++        }
++    }
++
++    /** 超时惩罚：从 punishment 文本里提取 app 名，锁定该软件 */
++    private fun applyPunishment(punishment: String) {
++        if (punishment.isBlank()) return
++        val appName = parseAppName(punishment) ?: return
++        val pkg = resolvePackageName(appName) ?: return
++        runCatching { AppLockStore.lockApp(this, pkg) }
++        Log.i(TAG, "任务超时，锁定软件: $appName ($pkg)")
++    }
++
++    /** 从「锁抖音30分钟」这类文本里提取 app 名「抖音」 */
++    private fun parseAppName(punishment: String): String? {
++        val cleaned = punishment
++            .replace("锁", "")
++            .replace("定", "")
++            .replace(Regex("[0-9]+"), "")
++            .replace(Regex("(分钟|小时|秒|分|钟|个)"), "")
++            .trim()
++        return cleaned.ifBlank { null }
++    }
++
++    /** 把 app 显示名解析成包名 */
++    private fun resolvePackageName(appName: String): String? {
++        val pm = packageManager
++        val self = packageName
++        val apps = runCatching {
++            pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA)
++                .filter { it.packageName != self }
++                .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
++        }.getOrNull() ?: return null
++        val exact = apps.filter { pm.getApplicationLabel(it).toString().equals(appName, ignoreCase = true) }
++        if (exact.size == 1) return exact[0].packageName
++        val contains = apps.filter { pm.getApplicationLabel(it).toString().contains(appName, ignoreCase = true) }
++        if (contains.size == 1) return contains[0].packageName
++        return null
++    }
++
++    private fun dp(v: Int): Int =
++        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/WebServerService.kt b/app/src/main/java/me/rerere/rikkahub/service/WebServerService.kt
 index ef868eb..e6e89e3 100644
@@ -16987,6 +17620,23 @@ index 0000000..15fddee
 +            }
 +        }
 +    }
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/ui/ColorExt.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/ui/ColorExt.kt
+new file mode 100644
+index 0000000..54f375b
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/components/ui/ColorExt.kt
+@@ -0,0 +1,11 @@
++package me.rerere.rikkahub.ui.components.ui
++
++import androidx.compose.ui.graphics.Color
++
++fun Long.toComposeColor(): Color {
++    val ai = ((this shr 24) and 0xFF).toInt()
++    val ri = ((this shr 16) and 0xFF).toInt()
++    val gi = ((this shr 8) and 0xFF).toInt()
++    val bi = (this and 0xFF).toInt()
++    return Color(ri / 255f, gi / 255f, bi / 255f, ai / 255f)
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/ui/ColorPickerDialog.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/ui/ColorPickerDialog.kt
 new file mode 100644
@@ -30313,10 +30963,10 @@ index 0000000..8cff5d6
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
 new file mode 100644
-index 0000000..3046163
+index 0000000..2f9b942
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
-@@ -0,0 +1,210 @@
+@@ -0,0 +1,239 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -30421,6 +31071,27 @@ index 0000000..3046163
 +                }
 +            }
 +            item {
++                val ctx = androidx.compose.ui.platform.LocalContext.current
++                CardGroup(modifier = Modifier.padding(horizontal = 8.dp)) {
++                    item(
++                        headlineContent = { Text("精确闹钟权限") },
++                        supportingContent = { Text("点了跳到系统的「闹钟与提醒」页给它授权（心跳更准时）") },
++                        trailingContent = {
++                            androidx.compose.material3.TextButton(onClick = {
++                                runCatching {
++                                    ctx.startActivity(
++                                        android.content.Intent(
++                                            android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
++                                            android.net.Uri.parse("package:${ctx.packageName}")
++                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
++                                    )
++                                }
++                            }) { Text("去授权") }
++                        }
++                    )
++                }
++            }
++            item {
 +                CardGroup(modifier = Modifier.padding(horizontal = 8.dp)) {
 +                    item(
 +                        headlineContent = { Text("Toast 提示") },
@@ -30470,6 +31141,14 @@ index 0000000..3046163
 +                                checked = displaySetting.sysToolCamera,
 +                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolCamera = it)) }
 +                            )
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("任务弹窗") },
++                        supportingContent = { Text("让 AI 给你发任务弹窗（内容 + 倒计时 + 惩罚），你提交文字或拍照，它审核）") },
++                        trailingContent = {
++                            Switch(checked = displaySetting.sysToolTask,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolTask = it)) })
 +                        }
 +                    )
 +                    item(
