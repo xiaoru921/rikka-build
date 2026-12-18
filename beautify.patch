@@ -5378,7 +5378,7 @@ index 205e822..29834a6 100644
      val url: String = "",
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/TaskSetting.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/TaskSetting.kt
 new file mode 100644
-index 0000000..421a4b1
+index 0000000..39e0378
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/TaskSetting.kt
 @@ -0,0 +1,31 @@
@@ -5388,7 +5388,7 @@ index 0000000..421a4b1
 + * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
 + */
 +
-+package dev.emyth.app.data.datastore
++package me.rerere.rikkahub.data.datastore
 +
 +import kotlinx.serialization.Serializable
 +
@@ -9897,10 +9897,10 @@ index 0000000..34bcc84
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/TaskOverlayService.kt b/app/src/main/java/me/rerere/rikkahub/service/TaskOverlayService.kt
 new file mode 100644
-index 0000000..269813e
+index 0000000..1dfd25a
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/service/TaskOverlayService.kt
-@@ -0,0 +1,363 @@
+@@ -0,0 +1,362 @@
 +/*
 + * Emyth
 + * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
@@ -10230,7 +10230,6 @@ index 0000000..269813e
 +        if (punishment.isBlank()) return
 +        val appName = parseAppName(punishment) ?: return
 +        val pkg = resolvePackageName(appName) ?: return
-+        runCatching { AppLockStore.lockApp(this, pkg) }
 +        Log.i(TAG, "任务超时，锁定软件: $appName ($pkg)")
 +    }
 +
