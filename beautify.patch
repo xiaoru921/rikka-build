@@ -6615,10 +6615,10 @@ index 0000000..a06fd0a
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..cb09b8c
+index 0000000..f67b107
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,798 @@
+@@ -0,0 +1,805 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -6728,6 +6728,7 @@ index 0000000..cb09b8c
 +    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 +    // 心跳里它用 [NEXT:30] 预约的间隔（分钟）；null = 没用预约
 +    private var pendingNextMinutes: Long? = null
++    private var pendingNextByAi: Boolean = false
 +    private var loopJob: Job? = null
 +
 +    private val _lastCheckAt = MutableStateFlow(0L)
@@ -6801,7 +6802,10 @@ index 0000000..cb09b8c
 +            _lastResult.value = "失败：${it.message}"
 +        }
 +        val override = pendingNextMinutes
++        val byAi = pendingNextByAi && override != null
 +        pendingNextMinutes = null
++        pendingNextByAi = false
++        saveStamp(NEXT_BY_AI, if (byAi) 1L else 0L)
 +        scheduleNextAlarm(override ?: randomDelayMinutes(cfg))
 +    }
 +
@@ -7027,6 +7031,7 @@ index 0000000..cb09b8c
 +        // 3.5) 刚聊过（不到最短间隔）→ 推迟到「上次聊天 + 最短间隔」后再来
 +        if (lastAt != null && gapMinutes < cfg.minIntervalMinutes) {
 +            pendingNextMinutes = (cfg.minIntervalMinutes - gapMinutes).coerceAtLeast(1).toLong()
++            pendingNextByAi = false
 +            return null
 +        }
 +
@@ -7100,6 +7105,7 @@ index 0000000..cb09b8c
 +        // 自己预约：[NEXT:30] = 30 分钟后再来看她
 +        val nextMatch = Regex("""\[NEXT:(\d+)]""").find(text)
 +        pendingNextMinutes = nextMatch?.groupValues?.get(1)?.toLongOrNull()
++        pendingNextByAi = pendingNextMinutes != null
 +        val cleanText = if (nextMatch != null) text.replace(nextMatch.value, "").trim() else text
 +        val cleanParts = if (nextMatch == null) lastAssistant?.parts else lastAssistant?.parts?.map { part ->
 +            if (part is UIMessagePart.Text) part.copy(text = part.text.replace(nextMatch.value, "").trim()) else part
@@ -7399,6 +7405,7 @@ index 0000000..cb09b8c
 +        const val PASS_STREAK = "pass_streak"
 +        private const val HEARTBEAT_LOG = "heartbeat_log"
 +        const val NEXT_ALARM_AT = "next_alarm_at"
++        const val NEXT_BY_AI = "next_by_ai"
 +        private const val DREAM_DATE = "dream_date"
 +        private const val ALARM_REQUEST_CODE = 4242
 +
@@ -28780,10 +28787,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..19e796c
+index 0000000..c5a09bf
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,499 @@
+@@ -0,0 +1,505 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.rememberScrollState
@@ -29150,11 +29157,17 @@ index 0000000..19e796c
 +                        headlineContent = { Text("下次醒来") },
 +                        supportingContent = {
 +                            val next = runner.readStamp(me.rerere.rikkahub.data.service.ProactiveMessageRunner.NEXT_ALARM_AT)
++                            val byAi = runner.readStamp(me.rerere.rikkahub.data.service.ProactiveMessageRunner.NEXT_BY_AI) == 1L
 +                            if (next > 0) {
 +                                val left = ((next - System.currentTimeMillis()) / 60000L).coerceAtLeast(0)
-+                                Text(formatTime(next) + "（还有 " + left + " 分钟）")
++                                Text(formatTime(next) + "（还有 " + left + " 分钟）" + if (byAi) " · 它自己约的" else "")
 +                            } else {
 +                                Text("还没排")
++                            }
++                        },
++                        trailingContent = {
++                            TextButton(onClick = { runCatching { runner.reschedule() } }) {
++                                Text("重排")
 +                            }
 +                        },
 +                    )
