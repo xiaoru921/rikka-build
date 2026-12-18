@@ -2356,7 +2356,7 @@ index 0000000..d8fab23
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
-index 8cbf970..b2f07d2 100644
+index 8cbf970..3f3d40f 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 @@ -27,7 +27,9 @@ class InvalidMcpServerNamesException(val names: List<String>) :
@@ -2369,7 +2369,7 @@ index 8cbf970..b2f07d2 100644
      private val memoryRepository: MemoryRepository,
      private val conversationRepository: ConversationRepository,
      private val localTools: LocalTools,
-@@ -56,10 +58,45 @@ class ChatToolFactory(
+@@ -56,10 +58,46 @@ class ChatToolFactory(
                  )
              )
          }
@@ -2411,12 +2411,13 @@ index 8cbf970..b2f07d2 100644
 +            if (d.sysToolAppUsage) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.AppUsage)
 +            if (d.sysToolAppSwitch) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.AppSwitch)
 +            if (d.sysToolNotifications) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Notifications)
++            if (d.sysToolLockChat) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.LockChat)
 +        }
 +        addAll(localTools.getTools(assistant.localTools + sysTools))
          if (assistant.enableRecentChatsReference) {
              addAll(createConversationTools(conversationRepository, assistant.id))
          }
-@@ -74,17 +111,16 @@ class ChatToolFactory(
+@@ -74,17 +112,16 @@ class ChatToolFactory(
          }
  
          val mcpTools = mcpManager.getAllAvailableTools()
@@ -2667,6 +2668,75 @@ index 0000000..641dd19
 +        ),
 +    )
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/LockChatTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/LockChatTool.kt
+new file mode 100644
+index 0000000..57f76bb
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/LockChatTool.kt
+@@ -0,0 +1,63 @@
++package me.rerere.rikkahub.data.ai.tools
++
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import kotlinx.serialization.json.putJsonObject
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.rikkahub.data.datastore.SettingsStore
++import org.koin.core.context.GlobalContext
++
++private fun store(): SettingsStore = GlobalContext.get().get()
++
++fun createLockChatTool(): Tool = Tool(
++    name = "lock_chat",
++    description = "锁定对话一段时间：锁定期间用户不能发消息（仍可看聊天记录），到点自动解锁。用于让用户强制休息或睡觉。",
++    needsApproval = { true },
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("duration_minutes") {
++                    put("type", "integer")
++                    put("description", "锁定时长（分钟），正整数。例如 60 表示锁 1 小时。")
++                }
++                putJsonObject("message") {
++                    put("type", "string")
++                    put("description", "锁定期间显示给用户的话，例如“该睡觉啦，明早再来找我”。可选。")
++                }
++            },
++            required = listOf("duration_minutes")
++        )
++    },
++    execute = { args ->
++        val params = args.jsonObject
++        val duration = params["duration_minutes"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
++        val message = params["message"]?.jsonPrimitive?.contentOrNull ?: ""
++        if (duration == null || duration <= 0) {
++            return@Tool listOf(UIMessagePart.Text("""{"success":false,"error":"duration_minutes 必须是正整数"}"""))
++        }
++        val until = System.currentTimeMillis() + duration * 60_000L
++        store().update { s ->
++            s.copy(displaySetting = s.displaySetting.copy(lockChatUntil = until, lockChatMessage = message))
++        }
++        listOf(UIMessagePart.Text(buildJsonObject {
++            put("success", true); put("locked_until_millis", until); put("duration_minutes", duration); put("result", "对话已锁定 $duration 分钟，到点自动解锁")
++        }.toString()))
++    }
++)
++
++fun createUnlockChatTool(): Tool = Tool(
++    name = "unlock_chat",
++    description = "解除对话锁定，让用户可以重新发送消息。当用户申请解除锁定、且你同意时调用。",
++    parameters = {
++        InputSchema.Obj(properties = buildJsonObject { }, required = emptyList())
++    },
++    execute = {
++        store().update { s -> s.copy(displaySetting = s.displaySetting.copy(lockChatUntil = 0L, lockChatMessage = "")) }
++        listOf(UIMessagePart.Text("""{"success":true,"result":"已解锁"}"""))
++    }
++)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NodeMemoryTools.kt
 new file mode 100644
 index 0000000..7937377
@@ -3548,10 +3618,10 @@ index 0000000..47f0708
 +)
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
-index d56ae42..c73a49f 100644
+index d56ae42..9124d85 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
-@@ -32,4 +32,40 @@ sealed class LocalToolOption {
+@@ -32,4 +32,44 @@ sealed class LocalToolOption {
      @Serializable
      @SerialName("calendar")
      data object Calendar : LocalToolOption()
@@ -3591,12 +3661,16 @@ index d56ae42..c73a49f 100644
 +    @Serializable
 +    @SerialName("notifications")
 +    data object Notifications : LocalToolOption()
++
++    @Serializable
++    @SerialName("lock_chat")
++    data object LockChat : LocalToolOption()
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
-index aa90278..2bdc0d4 100644
+index aa90278..45ebc4e 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
-@@ -28,6 +28,16 @@ class LocalTools(
+@@ -28,6 +28,18 @@ class LocalTools(
  
      val calendarCreateTool by lazy { buildCalendarCreateTool(context) }
  
@@ -3609,11 +3683,13 @@ index aa90278..2bdc0d4 100644
 +    val appUsageTool by lazy { me.rerere.rikkahub.data.ai.tools.createAppUsageTool(context) }
 +    val appSwitchTool by lazy { me.rerere.rikkahub.data.ai.tools.createAppSwitchTool(context) }
 +    val notificationsTool by lazy { me.rerere.rikkahub.data.ai.tools.createNotificationsTool() }
++    val lockChatTool by lazy { me.rerere.rikkahub.data.ai.tools.createLockChatTool() }
++    val unlockChatTool by lazy { me.rerere.rikkahub.data.ai.tools.createUnlockChatTool() }
 +
      fun getTools(options: List<LocalToolOption>): List<Tool> {
          val tools = mutableListOf<Tool>()
          if (options.contains(LocalToolOption.JavascriptEngine)) {
-@@ -52,6 +62,15 @@ class LocalTools(
+@@ -52,6 +64,16 @@ class LocalTools(
              tools.add(calendarQueryTool)
              tools.add(calendarCreateTool)
          }
@@ -3626,6 +3702,7 @@ index aa90278..2bdc0d4 100644
 +        if (options.contains(LocalToolOption.AppUsage)) tools.add(appUsageTool)
 +        if (options.contains(LocalToolOption.AppSwitch)) tools.add(appSwitchTool)
 +        if (options.contains(LocalToolOption.Notifications)) tools.add(notificationsTool)
++        if (options.contains(LocalToolOption.LockChat)) { tools.add(lockChatTool); tools.add(unlockChatTool) }
          return tools
      }
  }
@@ -4325,7 +4402,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..052da60 100644
+index 205e822..5f74218 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -4674,7 +4751,7 @@ index 205e822..052da60 100644
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -635,6 +850,22 @@ data class DisplaySetting(
+@@ -635,6 +850,26 @@ data class DisplaySetting(
      val pasteLongTextAsFile: Boolean = false,
      val pasteLongTextThreshold: Int = 1000,
      val sendOnEnter: Boolean = false,
@@ -4688,6 +4765,10 @@ index 205e822..052da60 100644
 +    val sysToolAppUsage: Boolean = false,
 +    val sysToolAppSwitch: Boolean = false,
 +    val sysToolNotifications: Boolean = false,
++    val sysToolLockChat: Boolean = false,
++    /** 锁对话：到点前不能发消息（毫秒时间戳，0=未锁） */
++    val lockChatUntil: Long = 0L,
++    val lockChatMessage: String = "",
 +    /** 报错自动重试：生成失败（上游过载之类）就自动重新生成，直到成功 */
 +    val autoRetryOnError: Boolean = false,
 +    /** 自动重试最多几次 */
@@ -4697,7 +4778,7 @@ index 205e822..052da60 100644
      val enableAutoScroll: Boolean = true,
      val enableLatexRendering: Boolean = true,
      val enableBlurEffect: Boolean = false,
-@@ -642,10 +873,291 @@ data class DisplaySetting(
+@@ -642,10 +877,291 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -19441,7 +19522,7 @@ index 6f7f137..0cc70a0 100644
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-index 5460f45..7fc0bff 100644
+index 5460f45..0ad53fd 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 @@ -2,9 +2,11 @@ package me.rerere.rikkahub.ui.pages.chat
@@ -19594,7 +19675,7 @@ index 5460f45..7fc0bff 100644
      onStartVoiceMode: () -> Unit,
      inputState: ChatInputState,
      loadingJob: Job?,
-@@ -278,13 +317,23 @@ private fun ChatPageContent(
+@@ -278,13 +317,40 @@ private fun ChatPageContent(
      onDismissError: (Uuid) -> Unit,
      onClearAllErrors: () -> Unit,
  ) {
@@ -19612,6 +19693,23 @@ index 5460f45..7fc0bff 100644
      val workspaceRepository: WorkspaceRepository = koinInject()
      var previewMode by rememberSaveable { mutableStateOf(false) }
 -    val hazeState = rememberHazeState()
++    var showUnlockRequest by remember { mutableStateOf(false) }
++    if (showUnlockRequest) {
++        androidx.compose.material3.AlertDialog(
++            onDismissRequest = { showUnlockRequest = false },
++            title = { Text("对话被锁住了") },
++            text = { Text(setting.displaySetting.lockChatMessage.ifBlank { "现在还不能发消息。要申请解锁吗？" }) },
++            confirmButton = {
++                androidx.compose.material3.TextButton(onClick = {
++                    showUnlockRequest = false
++                    vm.handleMessageSend(listOf(me.rerere.ai.ui.UIMessagePart.Text("（申请解锁）")))
++                }) { Text("申请解锁") }
++            },
++            dismissButton = {
++                androidx.compose.material3.TextButton(onClick = { showUnlockRequest = false }) { Text("算了") }
++            }
++        )
++    }
      val assistant = setting.getCurrentAssistant()
      var showFilesSheet by remember { mutableStateOf(false) }
 +    // 装扮选择条：+ 面板先关掉自己，再让会话页弹这个（避免 sheet 嵌套）
@@ -19619,7 +19717,7 @@ index 5460f45..7fc0bff 100644
      val attachmentPickerActions = rememberChatAttachmentPickerActions(
          inputState = inputState,
          setting = setting,
-@@ -307,218 +356,271 @@ private fun ChatPageContent(
+@@ -307,218 +373,276 @@ private fun ChatPageContent(
  
      TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
  
@@ -19775,6 +19873,11 @@ index 5460f45..7fc0bff 100644
 +                            )
 +                        },
 +                        onSendClick = {
++                            val lockUntil = setting.displaySetting.lockChatUntil
++                            if (lockUntil > System.currentTimeMillis()) {
++                                showUnlockRequest = true
++                                return@ChatInput
++                            }
 +                            if (currentChatModel == null) {
 +                                toaster.show("请先选择模型", type = ToastType.Error)
 +                                return@ChatInput
@@ -19956,15 +20059,15 @@ index 5460f45..7fc0bff 100644
 +                    },
 +                    onClearTranslation = { message ->
 +                        vm.clearTranslationField(message.id)
-+                    },
+                     },
+-                    onMoreClick = {
+-                        showFilesSheet = true
 +                    onJumpToMessage = { index ->
 +                        previewMode = false
 +                        scope.launch {
 +                            chatListState.requestScrollToItem(index)
 +                        }
-                     },
--                    onMoreClick = {
--                        showFilesSheet = true
++                    },
 +                    onToolApproval = { toolCallId, approved, reason ->
 +                        vm.handleToolApproval(toolCallId, approved, reason)
 +                    },
@@ -20074,7 +20177,7 @@ index 5460f45..7fc0bff 100644
              )
          }
  
-@@ -531,10 +633,14 @@ private fun ChatPageContent(
+@@ -531,10 +655,14 @@ private fun ChatPageContent(
                  vm = vm,
                  attachmentPickerActions = attachmentPickerActions,
                  onStartVoiceMode = onStartVoiceMode,
@@ -20090,7 +20193,7 @@ index 5460f45..7fc0bff 100644
  }
  
  @Composable
-@@ -546,6 +652,9 @@ private fun ChatFilesPickerSheet(
+@@ -546,6 +674,9 @@ private fun ChatFilesPickerSheet(
      vm: ChatVM,
      attachmentPickerActions: ChatAttachmentPickerActions,
      onStartVoiceMode: () -> Unit,
@@ -20100,7 +20203,7 @@ index 5460f45..7fc0bff 100644
      onDismiss: () -> Unit,
  ) {
      val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-@@ -593,6 +702,8 @@ private fun ChatFilesPickerSheet(
+@@ -593,6 +724,8 @@ private fun ChatFilesPickerSheet(
                  vm.updateConversation(it)
                  vm.saveConversationAsync()
              },
@@ -20109,7 +20212,7 @@ index 5460f45..7fc0bff 100644
              showInjectionSheet = showInjectionSheet,
              onShowInjectionSheetChange = { showInjectionSheet = it },
              showCompressDialog = showCompressDialog,
-@@ -622,6 +733,7 @@ private fun ChatFilesPickerSheet(
+@@ -622,6 +755,7 @@ private fun ChatFilesPickerSheet(
  private fun TopBar(
      settings: Settings,
      conversation: Conversation,
@@ -20117,7 +20220,7 @@ index 5460f45..7fc0bff 100644
      drawerState: DrawerState,
      bigScreen: Boolean,
      previewMode: Boolean,
-@@ -636,6 +748,16 @@ private fun TopBar(
+@@ -636,6 +770,16 @@ private fun TopBar(
      }
  
      TopAppBar(
@@ -20134,7 +20237,7 @@ index 5460f45..7fc0bff 100644
          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
          navigationIcon = {
              if (!bigScreen) {
-@@ -660,6 +782,8 @@ private fun TopBar(
+@@ -660,6 +804,8 @@ private fun TopBar(
                  },
                  color = Color.Transparent,
              ) {
@@ -20143,7 +20246,7 @@ index 5460f45..7fc0bff 100644
                  Column {
                      val assistant = settings.getCurrentAssistant()
                      val model = settings.getCurrentChatModel()
-@@ -667,7 +791,7 @@ private fun TopBar(
+@@ -667,7 +813,7 @@ private fun TopBar(
                      Text(
                          text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                          maxLines = 1,
@@ -20152,7 +20255,7 @@ index 5460f45..7fc0bff 100644
                          overflow = TextOverflow.Ellipsis,
                      )
                      if (model != null && provider != null) {
-@@ -676,9 +800,7 @@ private fun TopBar(
+@@ -676,9 +822,7 @@ private fun TopBar(
                              overflow = TextOverflow.Ellipsis,
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
@@ -29949,10 +30052,10 @@ index 0000000..8cff5d6
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
 new file mode 100644
-index 0000000..49848cc
+index 0000000..bc6d4a1
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,202 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -30106,6 +30209,14 @@ index 0000000..49848cc
 +                                checked = displaySetting.sysToolCamera,
 +                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolCamera = it)) }
 +                            )
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("锁对话") },
++                        supportingContent = { Text("让 AI 能调用 lock_chat 把对话锁一段时间（期间你发不了消息，到点自动解开）") },
++                        trailingContent = {
++                            Switch(checked = displaySetting.sysToolLockChat,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolLockChat = it)) })
 +                        }
 +                    )
 +                    item(
