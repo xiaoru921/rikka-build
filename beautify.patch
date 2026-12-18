@@ -2015,7 +2015,7 @@ index 0000000..e3e7cb9
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppLockTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppLockTool.kt
 new file mode 100644
-index 0000000..90ad4f2
+index 0000000..a05166b
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppLockTool.kt
 @@ -0,0 +1,289 @@
@@ -2095,7 +2095,7 @@ index 0000000..90ad4f2
 +
 +fun createAppLockTool(context: Context): Tool = Tool(
 +    name = "app_lock",
-+    needsApproval = true,
++
 +    description = "Lock or unlock specific apps on the device. When a locked app is opened, the user is " +
 +        "bounced to the home screen and shown a PIN-entry overlay before they can use it again. " +
 +        "This is an interception layer built on the accessibility service, NOT an OS-level 'cannot launch' " +
@@ -4209,6 +4209,25 @@ index 0000000..47f0708
 +    }
 +)
 \ No newline at end of file
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/AccessibilityServiceHandle.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/AccessibilityServiceHandle.kt
+new file mode 100644
+index 0000000..0c9a44c
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/AccessibilityServiceHandle.kt
+@@ -0,0 +1,13 @@
++package me.rerere.rikkahub.data.ai.tools.local
++
++import android.content.ComponentName
++import android.content.Context
++import android.provider.Settings
++
++object AccessibilityServiceHandle {
++    fun isEnabledInSettings(context: Context): Boolean {
++        val expected = ComponentName(context, me.rerere.rikkahub.service.MeteorAccessibilityService::class.java).flattenToString()
++        val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
++        return enabled.split(':').any { it.equals(expected, true) || it.contains("MeteorAccessibilityService") }
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
 index d56ae42..1858653 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
