@@ -16947,7 +16947,7 @@ index 989e2dc..028f1a0 100644
                                  TextButton(
                                      onClick = { navController.navigate(Screen.Prompts) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
-index cdb0cea..3c00b87 100644
+index cdb0cea..767367e 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/assistant/detail/AssistantLocalToolPage.kt
 @@ -2,6 +2,7 @@ package me.rerere.rikkahub.ui.pages.assistant.detail
@@ -16976,109 +16976,7 @@ index cdb0cea..3c00b87 100644
  import androidx.compose.runtime.getValue
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.input.nestedscroll.nestedScroll
-@@ -127,7 +136,101 @@ private fun AssistantLocalToolContent(
-             .imePadding(),
-         verticalArrangement = Arrangement.spacedBy(12.dp)
-     ) {
-+        CardGroup(title = { Text("Shizuku") }) {
-+            item(
-+                headlineContent = { Text("状态") },
-+                supportingContent = {
-+                    val ctx = LocalContext.current
-+                    var status by remember { mutableStateOf(shizukuStatusText()) }
-+                    var testing by remember { mutableStateOf(false) }
-+                    var testResult by remember { mutableStateOf<String?>(null) }
-+                    val scope = rememberCoroutineScope()
-+
-+                    // 每次进入这一页刷新一次
-+                    LaunchedEffect(Unit) { status = shizukuStatusText() }
-+
-+                    if (testing) {
-+                        AlertDialog(
-+                            onDismissRequest = { testing = false },
-+                            title = { Text("试跑一条命令") },
-+                            text = { Text(testResult ?: "正在执行 echo ok…") },
-+                            confirmButton = {
-+                                TextButton(onClick = { testing = false }) { Text("好") }
-+                            },
-+                        )
-+                    }
-+
-+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-+                        Text(status)
-+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-+                            TextButton(
-+                                onClick = {
-+                                    me.rerere.rikkahub.utils.ShizukuShell.requestPermission { ok ->
-+                                        status = shizukuStatusText()
-+                                        if (!ok) {
-+                                            // 没装 Shizuku 的话把用户送过去
-+                                            runCatching {
-+                                                ctx.startActivity(
-+                                                    ctx.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-+                                                )
-+                                            }
-+                                        }
-+                                    }
-+                                },
-+                            ) { Text("请求授权") }
-+
-+                            TextButton(
-+                                onClick = {
-+                                    testing = true
-+                                    testResult = null
-+                                    scope.launch {
-+                                        testResult = me.rerere.rikkahub.utils.ShizukuShell.exec("echo ok")
-+                                    }
-+                                },
-+                            ) { Text("试跑一条") }
-+                        }
-+                    }
-+                },
-+            )
-+        }
-+
-         CardGroup {
-+            item(
-+                headlineContent = { Text("记忆库工具") },
-+                supportingContent = {
-+                    Text("让助手自己往记忆库里新增、修改、删除节点。关掉它就不会碰你的记忆。")
-+                },
-+                trailingContent = {
-+                    Switch(
-+                        checked = assistant.enableNodeMemory,
-+                        onCheckedChange = { onUpdate(assistant.copy(enableNodeMemory = it)) },
-+                    )
-+                },
-+            )
-+            item(
-+                headlineContent = { Text("允许 AI 截屏") },
-+                supportingContent = {
-+                    Text("它能自己截一张看你此刻在做什么（20 秒内最多一次）。关掉就只能看当前前台是哪个应用。")
-+                },
-+                trailingContent = {
-+                    Switch(
-+                        checked = assistant.enableScreenLook,
-+                        onCheckedChange = { onUpdate(assistant.copy(enableScreenLook = it)) },
-+                    )
-+                },
-+            )
-+            item(
-+                headlineContent = { Text("Shizuku 命令工具") },
-+                supportingContent = {
-+                    Text("让助手跑 shell 命令（要装 Shizuku 并授权）。危险命令会被拦下。")
-+                },
-+                trailingContent = {
-+                    Switch(
-+                        checked = assistant.enableShellTool,
-+                        onCheckedChange = { onUpdate(assistant.copy(enableShellTool = it)) },
-+                    )
-+                },
-+            )
-             item(
-                 headlineContent = {
-                     Text(stringResource(R.string.assistant_page_local_tools_javascript_engine_title))
-@@ -229,3 +332,16 @@ private fun AssistantLocalToolContent(
+@@ -229,3 +238,16 @@ private fun AssistantLocalToolContent(
          }
      }
  }
@@ -24186,7 +24084,7 @@ index 0000000..b101c87
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-index bad86ed..247335e 100644
+index bad86ed..ee98fe8 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 @@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
@@ -24213,7 +24111,7 @@ index bad86ed..247335e 100644
  import me.rerere.hugeicons.stroke.ServerStack01
  import me.rerere.hugeicons.stroke.Settings03
  import me.rerere.hugeicons.stroke.Share04
-@@ -195,6 +198,26 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
+@@ -195,6 +198,20 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                          supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
                          headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
                      )
@@ -24226,12 +24124,6 @@ index bad86ed..247335e 100644
 +                        supportingContent = { Text("纪念日 · 日记 · 朋友圈") },
 +                    )
 +                    item(
-+                        onClick = { navController.navigate(Screen.SettingSystemTools) },
-+                        leadingContent = { Icon(HugeIcons.Settings03, null) },
-+                        headlineContent = { Text("系统工具") },
-+                        supportingContent = { Text("Toast · 通知 · 闹钟 · 定时器 · 拍照 · 短信") },
-+                    )
-+                    item(
 +                        onClick = { navController.navigate(Screen.Prompts) },
 +                        leadingContent = { Icon(HugeIcons.Book01, null) },
 +                        supportingContent = { Text("管理提示词注入和世界书，支持分组收纳") },
@@ -24240,6 +24132,18 @@ index bad86ed..247335e 100644
                      item(
                          onClick = { navController.navigate(Screen.Extensions) },
                          leadingContent = { Icon(HugeIcons.Package, null) },
+@@ -221,6 +238,11 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
+                         supportingContent = { Text(stringResource(R.string.setting_page_providers_desc)) },
+                         headlineContent = { Text(stringResource(R.string.setting_page_providers)) },
+                     )
++                    item(
++                        onClick = { navController.navigate(Screen.SettingSystemTools) },
++                        leadingContent = { Icon(HugeIcons.Settings03, null) },
++                        headlineContent = { Text("系统工具") },
++                    )
+                     item(
+                         onClick = { navController.navigate(Screen.SettingSearch) },
+                         leadingContent = { Icon(HugeIcons.GlobalSearch, null) },
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPreferencesAlphaPage.kt
 new file mode 100644
 index 0000000..a348fce
@@ -29425,10 +29329,10 @@ index 0000000..8cff5d6
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
 new file mode 100644
-index 0000000..91dfcc5
+index 0000000..ef0efc6
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,169 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -29453,6 +29357,7 @@ index 0000000..91dfcc5
 +import androidx.compose.ui.unit.dp
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import me.rerere.rikkahub.data.datastore.DisplaySetting
++import me.rerere.rikkahub.data.model.Assistant
 +import me.rerere.rikkahub.ui.components.nav.BackButton
 +import me.rerere.rikkahub.ui.components.ui.CardGroup
 +import me.rerere.rikkahub.ui.theme.CustomColors
@@ -29464,6 +29369,10 @@ index 0000000..91dfcc5
 +fun SettingSystemToolsPage(vm: SettingVM = koinViewModel()) {
 +    val settings by vm.settings.collectAsStateWithLifecycle()
 +    var displaySetting by remember(settings) { mutableStateOf(settings.displaySetting) }
++    val assistant = settings.getCurrentAssistant()
++    fun updateAssistant(a: Assistant) {
++        vm.updateSettings(settings.copy(assistants = settings.assistants.map { if (it.id == a.id) a else it }))
++    }
 +
 +    fun updateDisplaySetting(setting: DisplaySetting) {
 +        displaySetting = setting
@@ -29489,6 +29398,43 @@ index 0000000..91dfcc5
 +            contentPadding = contentPadding + PaddingValues(8.dp),
 +            verticalArrangement = Arrangement.spacedBy(16.dp)
 +        ) {
++            item {
++                CardGroup(title = { Text("Shizuku") }, modifier = Modifier.padding(horizontal = 8.dp)) {
++                    item(
++                        headlineContent = { Text("状态") },
++                        supportingContent = { Text(if (me.rerere.rikkahub.utils.ShizukuShell.hasPermission()) "已授权，可以用" else "还没授权") },
++                        trailingContent = {
++                            androidx.compose.material3.TextButton(onClick = {
++                                me.rerere.rikkahub.utils.ShizukuShell.requestPermission { }
++                            }) { Text("请求授权") }
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("记忆库工具") },
++                        supportingContent = { Text("让助手自己往记忆库里新增、修改、删除节点。关掉它就不会碰你的记忆。") },
++                        trailingContent = {
++                            Switch(checked = assistant.enableNodeMemory,
++                                onCheckedChange = { updateAssistant(assistant.copy(enableNodeMemory = it)) })
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("允许 AI 截屏") },
++                        supportingContent = { Text("它能自己截一张看你此刻在做什么（20 秒内最多一次）。") },
++                        trailingContent = {
++                            Switch(checked = assistant.enableScreenLook,
++                                onCheckedChange = { updateAssistant(assistant.copy(enableScreenLook = it)) })
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("Shizuku 命令工具") },
++                        supportingContent = { Text("让助手跑 shell 命令（要装 Shizuku 并授权）。危险命令会被拦下。") },
++                        trailingContent = {
++                            Switch(checked = assistant.enableShellTool,
++                                onCheckedChange = { updateAssistant(assistant.copy(enableShellTool = it)) })
++                        }
++                    )
++                }
++            }
 +            item {
 +                CardGroup(modifier = Modifier.padding(horizontal = 8.dp)) {
 +                    item(
