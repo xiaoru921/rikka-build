@@ -6615,7 +6615,7 @@ index 0000000..a06fd0a
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..7345f1e
+index 0000000..cb09b8c
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 @@ -0,0 +1,798 @@
@@ -7398,7 +7398,7 @@ index 0000000..7345f1e
 +        private const val NOTIFICATION_ID = 30001
 +        const val PASS_STREAK = "pass_streak"
 +        private const val HEARTBEAT_LOG = "heartbeat_log"
-+        private const val NEXT_ALARM_AT = "next_alarm_at"
++        const val NEXT_ALARM_AT = "next_alarm_at"
 +        private const val DREAM_DATE = "dream_date"
 +        private const val ALARM_REQUEST_CODE = 4242
 +
@@ -28780,10 +28780,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..1821031
+index 0000000..19e796c
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,487 @@
+@@ -0,0 +1,499 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.rememberScrollState
@@ -29144,6 +29144,18 @@ index 0000000..1821031
 +                        supportingContent = {
 +                            val t = runner.readStamp(me.rerere.rikkahub.data.service.ProactiveMessageRunner.SENT_AT)
 +                            Text(if (t > 0) formatTime(t) else "还没发过")
++                        },
++                    )
++                    item(
++                        headlineContent = { Text("下次醒来") },
++                        supportingContent = {
++                            val next = runner.readStamp(me.rerere.rikkahub.data.service.ProactiveMessageRunner.NEXT_ALARM_AT)
++                            if (next > 0) {
++                                val left = ((next - System.currentTimeMillis()) / 60000L).coerceAtLeast(0)
++                                Text(formatTime(next) + "（还有 " + left + " 分钟）")
++                            } else {
++                                Text("还没排")
++                            }
 +                        },
 +                    )
 +                    item(
