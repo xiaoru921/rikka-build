@@ -32,7 +32,7 @@ index 25c4d85..e9da368 100644
      implementation(libs.jmdns)
  
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 449f263..be519b6 100644
+index 449f263..8ff4acb 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -3,6 +3,8 @@
@@ -44,17 +44,18 @@ index 449f263..be519b6 100644
    <uses-permission android:name="android.permission.CAMERA" />
    <uses-permission android:name="android.permission.RECORD_AUDIO" />
    <uses-permission
-@@ -13,6 +15,9 @@
+@@ -13,6 +15,10 @@
    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
++    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 +  <!-- 后台保活：申请忽略电池优化 -->
 +  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 +  <uses-permission android:name="android.permission.WAKE_LOCK" />
    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-@@ -54,6 +59,7 @@
+@@ -54,6 +60,7 @@
      android:enableOnBackInvokedCallback="true"
      android:fullBackupContent="@xml/backup_rules"
      android:icon="@mipmap/ic_launcher"
@@ -62,7 +63,7 @@ index 449f263..be519b6 100644
      android:label="@string/app_name"
      android:supportsRtl="true"
      android:theme="@style/Theme.Rikkahub"
-@@ -64,6 +70,21 @@
+@@ -64,6 +71,21 @@
        android:exported="false"
        android:label="@string/title_activity_safe_mode"
        android:theme="@style/Theme.Rikkahub" />
@@ -84,7 +85,7 @@ index 449f263..be519b6 100644
      <activity
        android:name=".RouteActivity"
        android:configChanges="keyboardHidden|orientation|screenSize"
-@@ -118,10 +139,22 @@
+@@ -118,10 +140,22 @@
        android:name="com.yalantis.ucrop.UCropActivity"
        android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
  
@@ -107,7 +108,7 @@ index 449f263..be519b6 100644
      <service
        android:name=".service.WebServerService"
        android:exported="false"
-@@ -160,6 +193,14 @@
+@@ -160,6 +194,14 @@
          android:value="androidx.startup"
          tools:node="remove" />
      </provider>
@@ -5197,10 +5198,10 @@ index 0000000..8ad3a85
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..413c0de
+index 0000000..7345f1e
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,788 @@
+@@ -0,0 +1,798 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -5356,7 +5357,11 @@ index 0000000..413c0de
 +                Intent(context, HeartbeatReceiver::class.java),
 +                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
 +            )
-+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi)
++            runCatching {
++                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi)
++            }.onFailure {
++                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pi)
++            }
 +            saveStamp(NEXT_ALARM_AT, next)
 +        }
 +    }
@@ -5601,6 +5606,12 @@ index 0000000..413c0de
 +            val ms = it.toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds()
 +            ((System.currentTimeMillis() - ms) / 60_000L).toInt().coerceAtLeast(0)
 +        } ?: 9999
++
++        // 3.5) 刚聊过（不到最短间隔）→ 推迟到「上次聊天 + 最短间隔」后再来
++        if (lastAt != null && gapMinutes < cfg.minIntervalMinutes) {
++            pendingNextMinutes = (cfg.minIntervalMinutes - gapMinutes).coerceAtLeast(1).toLong()
++            return null
++        }
 +
 +        // 4) 问模型
 +        val model = settings.findModelById(assistant.chatModelId) ?: settings.findModelById(settings.chatModelId) ?: return null
