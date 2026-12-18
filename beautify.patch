@@ -32,7 +32,7 @@ index 25c4d85..e9da368 100644
      implementation(libs.jmdns)
  
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 449f263..31daada 100644
+index 449f263..3eb22bd 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -3,7 +3,10 @@
@@ -110,7 +110,23 @@ index 449f263..31daada 100644
      <service
        android:name=".service.WebServerService"
        android:exported="false"
-@@ -160,6 +195,14 @@
+@@ -131,6 +166,15 @@
+         android:value="local web server for LLM chat UI" />
+     </service>
+ 
++    <service
++      android:name=".data.service.RikkaNotificationListenerService"
++      android:exported="true"
++      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
++      <intent-filter>
++        <action android:name="android.service.notification.NotificationListenerService" />
++      </intent-filter>
++    </service>
++
+     <provider
+       android:name="androidx.core.content.FileProvider"
+       android:authorities="${applicationId}.fileprovider"
+@@ -160,6 +204,14 @@
          android:value="androidx.startup"
          tools:node="remove" />
      </provider>
@@ -1969,6 +1985,250 @@ index 0000000..0a22902
 +        }
 +    }
 +)
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppSwitchTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppSwitchTool.kt
+new file mode 100644
+index 0000000..ea75b1d
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppSwitchTool.kt
+@@ -0,0 +1,129 @@
++﻿/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.data.ai.tools
++
++import android.content.Context
++import android.content.Intent
++import android.util.Log
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.add
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.put
++import kotlinx.serialization.json.putJsonArray
++import kotlinx.serialization.json.putJsonObject
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.rikkahub.RouteActivity
++
++private const val TAG = "AppSwitchTool"
++
++/**
++ * 创建应用切换工具
++ * - action: "launch_app" - 启动指定包名的应用
++ * - action: "bring_chat_to_front" - 把Emyth聊天界面拉到屏幕最前面
++ * - action: "open_url" - 用浏览器打开指定URL
++ */
++fun createAppSwitchTool(context: Context): Tool = Tool(
++    name = "app_switch",
++    needsApproval = true,
++    description = "Switch the device screen to another app or bring the chat app to the front. " +
++        "Actions: 'launch_app' (launch an app by package name), " +
++        "'bring_chat_to_front' (bring this chat app to the foreground), " +
++        "'open_url' (open a URL in the browser). " +
++        "Use this when the user asks to open another app, or when you want to pull the user back to the chat.",
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("action") {
++                    put("type", "string")
++                    put("description", "Action to perform: 'launch_app', 'bring_chat_to_front', or 'open_url'")
++                    putJsonArray("enum") {
++                        add("launch_app")
++                        add("bring_chat_to_front")
++                        add("open_url")
++                    }
++                }
++                putJsonObject("package_name") {
++                    put("type", "string")
++                    put("description", "For 'launch_app': the package name of the app to launch (e.g. com.tencent.mm for WeChat, com.netease.cloudmusic for NetEase Music)")
++                }
++                putJsonObject("url") {
++                    put("type", "string")
++                    put("description", "For 'open_url': the URL to open in browser")
++                }
++            },
++            required = listOf("action")
++        )
++    },
++    execute = { args ->
++        val params = args.jsonObject
++        val action = params["action"]?.toString()?.trim('"') ?: ""
++        try {
++            when (action) {
++                "launch_app" -> {
++                    val packageName = params["package_name"]?.toString()?.trim('"') ?: ""
++                    if (packageName.isBlank()) {
++                        return@Tool listOf(UIMessagePart.Text(
++                            buildJsonObject { put("success", false); put("error", "package_name is required for launch_app") }.toString()
++                        ))
++                    }
++                    val intent = context.packageManager.getLaunchIntentForPackage(packageName)
++                    if (intent != null) {
++                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++                        context.startActivity(intent)
++                        Log.d(TAG, "Launched app: $packageName")
++                        listOf(UIMessagePart.Text(
++                            buildJsonObject { put("success", true); put("action", "launch_app"); put("package_name", packageName) }.toString()
++                        ))
++                    } else {
++                        listOf(UIMessagePart.Text(
++                            buildJsonObject { put("success", false); put("error", "App not found: $packageName") }.toString()
++                        ))
++                    }
++                }
++                "bring_chat_to_front" -> {
++                    val intent = Intent(context, RouteActivity::class.java).apply {
++                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
++                    }
++                    context.startActivity(intent)
++                    Log.d(TAG, "Brought chat to front")
++                    listOf(UIMessagePart.Text(
++                        buildJsonObject { put("success", true); put("action", "bring_chat_to_front") }.toString()
++                    ))
++                }
++                "open_url" -> {
++                    val url = params["url"]?.toString()?.trim('"') ?: ""
++                    if (url.isBlank()) {
++                        return@Tool listOf(UIMessagePart.Text(
++                            buildJsonObject { put("success", false); put("error", "url is required for open_url") }.toString()
++                        ))
++                    }
++                    val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
++                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++                    }
++                    context.startActivity(intent)
++                    Log.d(TAG, "Opened URL: $url")
++                    listOf(UIMessagePart.Text(
++                        buildJsonObject { put("success", true); put("action", "open_url"); put("url", url) }.toString()
++                    ))
++                }
++                else -> {
++                    listOf(UIMessagePart.Text(
++                        buildJsonObject { put("success", false); put("error", "Unknown action: $action") }.toString()
++                    ))
++                }
++            }
++        } catch (e: Exception) {
++            Log.e(TAG, "App switch failed", e)
++            listOf(UIMessagePart.Text(
++                buildJsonObject { put("success", false); put("error", e.message ?: "Unknown error") }.toString()
++            ))
++        }
++    }
++)
+\ No newline at end of file
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppUsageTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppUsageTool.kt
+new file mode 100644
+index 0000000..38b5070
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppUsageTool.kt
+@@ -0,0 +1,101 @@
++﻿/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.data.ai.tools
++
++import android.content.Context
++import kotlinx.serialization.json.buildJsonArray
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.intOrNull
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import kotlinx.serialization.json.putJsonObject
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++fun createAppUsageTool(context: Context): Tool = Tool(
++    name = "get_app_usage",
++    description = "Get today's app usage statistics. Returns app names, usage time, and last used time.",
++    needsApproval = true,
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("limit") {
++                    put("type", "integer")
++                    put("description", "Maximum number of apps to return (default 10)")
++                }
++            }
++        )
++    },
++    execute = { args ->
++        val params = args.jsonObject
++        val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
++        try {
++            val limit = params["limit"]?.jsonPrimitive?.intOrNull ?: 10
++            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as android.app.usage.UsageStatsManager
++            val cal = java.util.Calendar.getInstance()
++            cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
++            cal.set(java.util.Calendar.MINUTE, 0)
++            cal.set(java.util.Calendar.SECOND, 0)
++            cal.set(java.util.Calendar.MILLISECOND, 0)
++
++            val stats = usm.queryUsageStats(
++                android.app.usage.UsageStatsManager.INTERVAL_DAILY,
++                cal.timeInMillis,
++                System.currentTimeMillis()
++            ).filter { it.totalTimeInForeground > 0 }
++                .sortedByDescending { it.totalTimeInForeground }
++                .take(limit)
++
++            if (stats.isEmpty()) {
++                return@Tool listOf(UIMessagePart.Text(
++                    buildJsonObject {
++                        put("success", true)
++                        put("count", 0)
++                        put("message", "No app usage data. Grant usage access permission.")
++                    }.toString()
++                ))
++            }
++
++            val arr = buildJsonArray {
++                stats.forEach { stat ->
++                    val appName = try {
++                        val appInfo = context.packageManager.getApplicationInfo(stat.packageName, 0)
++                        context.packageManager.getApplicationLabel(appInfo).toString()
++                    } catch (_: Exception) {
++                        stat.packageName
++                    }
++                    add(buildJsonObject {
++                        put("app_name", appName)
++                        put("package_name", stat.packageName)
++                        put("usage_minutes", (stat.totalTimeInForeground / 60000).toInt())
++                        put("last_used", dateFormat.format(Date(stat.lastTimeUsed)))
++                    })
++                }
++            }
++
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", true)
++                    put("count", stats.size)
++                    put("apps", arr)
++                }.toString()
++            ))
++        } catch (e: Exception) {
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", e.message ?: "Unknown error")
++                }.toString()
++            ))
++        }
++    }
++)
+\ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CameraTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CameraTool.kt
 new file mode 100644
 index 0000000..d8fab23
@@ -2096,7 +2356,7 @@ index 0000000..d8fab23
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
-index 8cbf970..5719e83 100644
+index 8cbf970..b2f07d2 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 @@ -27,7 +27,9 @@ class InvalidMcpServerNamesException(val names: List<String>) :
@@ -2109,7 +2369,7 @@ index 8cbf970..5719e83 100644
      private val memoryRepository: MemoryRepository,
      private val conversationRepository: ConversationRepository,
      private val localTools: LocalTools,
-@@ -56,10 +58,42 @@ class ChatToolFactory(
+@@ -56,10 +58,45 @@ class ChatToolFactory(
                  )
              )
          }
@@ -2148,12 +2408,15 @@ index 8cbf970..5719e83 100644
 +            if (d.sysToolTimer) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Timer)
 +            if (d.sysToolCamera) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Camera)
 +            if (d.sysToolSms) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Sms)
++            if (d.sysToolAppUsage) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.AppUsage)
++            if (d.sysToolAppSwitch) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.AppSwitch)
++            if (d.sysToolNotifications) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Notifications)
 +        }
 +        addAll(localTools.getTools(assistant.localTools + sysTools))
          if (assistant.enableRecentChatsReference) {
              addAll(createConversationTools(conversationRepository, assistant.id))
          }
-@@ -74,17 +108,16 @@ class ChatToolFactory(
+@@ -74,17 +111,16 @@ class ChatToolFactory(
          }
  
          val mcpTools = mcpManager.getAllAvailableTools()
@@ -2735,6 +2998,72 @@ index 0000000..02a464a
 +        }
 +    }
 +)
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NotificationReadTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NotificationReadTool.kt
+new file mode 100644
+index 0000000..c313104
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NotificationReadTool.kt
+@@ -0,0 +1,60 @@
++package me.rerere.rikkahub.data.ai.tools
++
++import kotlinx.serialization.json.buildJsonArray
++import kotlinx.serialization.json.putJsonObject
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.intOrNull
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.rikkahub.data.service.RikkaNotificationListenerService
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++fun createNotificationsTool(): Tool = Tool(
++    name = "get_notifications",
++    description = "Get today's notifications from the device. Returns notification titles, content, app names, and timestamps.",
++    needsApproval = { true },
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("limit") {
++                    put("type", "integer")
++                    put("description", "Maximum number of notifications to return (default 20)")
++                }
++            }
++        )
++    },
++    execute = { args ->
++        try {
++            val limit = args.jsonObject["limit"]?.jsonPrimitive?.intOrNull ?: 20
++            val notifications = RikkaNotificationListenerService.getTodayNotifications().take(limit)
++            val format = SimpleDateFormat("HH:mm", Locale.getDefault())
++            if (notifications.isEmpty()) {
++                listOf(UIMessagePart.Text("""{"success":true,"count":0,"message":"No notifications found for today"}"""))
++            } else {
++                val arr = buildJsonArray {
++                    notifications.forEach { n ->
++                        add(buildJsonObject {
++                            put("app_name", n.appName)
++                            put("package_name", n.packageName)
++                            put("title", n.title)
++                            put("content", n.content)
++                            put("time", format.format(Date(n.timestamp)))
++                            put("category", n.category ?: "")
++                        })
++                    }
++                }
++                listOf(UIMessagePart.Text(buildJsonObject {
++                    put("success", true); put("count", notifications.size); put("notifications", arr)
++                }.toString()))
++            }
++        } catch (e: Exception) {
++            listOf(UIMessagePart.Text("""{"success":false,"error":"${e.message ?: "Unknown error"}"}"""))
++        }
++    }
++)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt
 new file mode 100644
 index 0000000..547a92a
@@ -3219,10 +3548,10 @@ index 0000000..47f0708
 +)
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
-index d56ae42..c4407ba 100644
+index d56ae42..c73a49f 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
-@@ -32,4 +32,28 @@ sealed class LocalToolOption {
+@@ -32,4 +32,40 @@ sealed class LocalToolOption {
      @Serializable
      @SerialName("calendar")
      data object Calendar : LocalToolOption()
@@ -3250,12 +3579,24 @@ index d56ae42..c4407ba 100644
 +    @Serializable
 +    @SerialName("sms")
 +    data object Sms : LocalToolOption()
++
++    @Serializable
++    @SerialName("app_usage")
++    data object AppUsage : LocalToolOption()
++
++    @Serializable
++    @SerialName("app_switch")
++    data object AppSwitch : LocalToolOption()
++
++    @Serializable
++    @SerialName("notifications")
++    data object Notifications : LocalToolOption()
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
-index aa90278..5d39587 100644
+index aa90278..2bdc0d4 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
-@@ -28,6 +28,13 @@ class LocalTools(
+@@ -28,6 +28,16 @@ class LocalTools(
  
      val calendarCreateTool by lazy { buildCalendarCreateTool(context) }
  
@@ -3265,11 +3606,14 @@ index aa90278..5d39587 100644
 +    val timerTool by lazy { me.rerere.rikkahub.data.ai.tools.createTimerTool(context) }
 +    val cameraTool by lazy { me.rerere.rikkahub.data.ai.tools.createCameraTool(context) }
 +    val smsTool by lazy { me.rerere.rikkahub.data.ai.tools.createSmsTool(context) }
++    val appUsageTool by lazy { me.rerere.rikkahub.data.ai.tools.createAppUsageTool(context) }
++    val appSwitchTool by lazy { me.rerere.rikkahub.data.ai.tools.createAppSwitchTool(context) }
++    val notificationsTool by lazy { me.rerere.rikkahub.data.ai.tools.createNotificationsTool() }
 +
      fun getTools(options: List<LocalToolOption>): List<Tool> {
          val tools = mutableListOf<Tool>()
          if (options.contains(LocalToolOption.JavascriptEngine)) {
-@@ -52,6 +59,12 @@ class LocalTools(
+@@ -52,6 +62,15 @@ class LocalTools(
              tools.add(calendarQueryTool)
              tools.add(calendarCreateTool)
          }
@@ -3279,6 +3623,9 @@ index aa90278..5d39587 100644
 +        if (options.contains(LocalToolOption.Timer)) tools.add(timerTool)
 +        if (options.contains(LocalToolOption.Camera)) tools.add(cameraTool)
 +        if (options.contains(LocalToolOption.Sms)) tools.add(smsTool)
++        if (options.contains(LocalToolOption.AppUsage)) tools.add(appUsageTool)
++        if (options.contains(LocalToolOption.AppSwitch)) tools.add(appSwitchTool)
++        if (options.contains(LocalToolOption.Notifications)) tools.add(notificationsTool)
          return tools
      }
  }
@@ -3978,7 +4325,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..83c3cc7 100644
+index 205e822..052da60 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -4327,7 +4674,7 @@ index 205e822..83c3cc7 100644
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -635,6 +850,19 @@ data class DisplaySetting(
+@@ -635,6 +850,22 @@ data class DisplaySetting(
      val pasteLongTextAsFile: Boolean = false,
      val pasteLongTextThreshold: Int = 1000,
      val sendOnEnter: Boolean = false,
@@ -4338,6 +4685,9 @@ index 205e822..83c3cc7 100644
 +    val sysToolTimer: Boolean = false,
 +    val sysToolCamera: Boolean = false,
 +    val sysToolSms: Boolean = false,
++    val sysToolAppUsage: Boolean = false,
++    val sysToolAppSwitch: Boolean = false,
++    val sysToolNotifications: Boolean = false,
 +    /** 报错自动重试：生成失败（上游过载之类）就自动重新生成，直到成功 */
 +    val autoRetryOnError: Boolean = false,
 +    /** 自动重试最多几次 */
@@ -4347,7 +4697,7 @@ index 205e822..83c3cc7 100644
      val enableAutoScroll: Boolean = true,
      val enableLatexRendering: Boolean = true,
      val enableBlurEffect: Boolean = false,
-@@ -642,10 +870,291 @@ data class DisplaySetting(
+@@ -642,10 +873,291 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -6018,6 +6368,251 @@ index 0000000..8ad3a85
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/NotificationListenerService.kt b/app/src/main/java/me/rerere/rikkahub/data/service/NotificationListenerService.kt
+new file mode 100644
+index 0000000..a06fd0a
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/service/NotificationListenerService.kt
+@@ -0,0 +1,238 @@
++﻿/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.data.service
++
++import android.app.Notification
++import android.content.pm.PackageManager
++import android.graphics.Bitmap
++import android.graphics.BitmapFactory
++import android.os.Bundle
++import android.service.notification.NotificationListenerService
++import android.service.notification.StatusBarNotification
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import java.util.concurrent.TimeUnit
++
++/**
++ * 通知监听服务
++ * 用于捕获和存储设备上的通知
++ */
++class RikkaNotificationListenerService : NotificationListenerService() {
++    
++    companion object {
++        private val _notifications = MutableStateFlow<List<NotificationData>>(emptyList())
++        val notifications: StateFlow<List<NotificationData>> = _notifications.asStateFlow()
++        
++        private val _recentNotifications = MutableStateFlow<List<NotificationData>>(emptyList())
++        val recentNotifications: StateFlow<List<NotificationData>> = _recentNotifications.asStateFlow()
++        
++        private const val MAX_STORED_NOTIFICATIONS = 500
++        private const val RECENT_THRESHOLD_MS = 86_400_000L // 24小时内的通知 (24 * 60 * 60 * 1000)
++        
++        /**
++         * 获取今日通知
++         */
++        fun getTodayNotifications(): List<NotificationData> {
++            val now = System.currentTimeMillis()
++            val startOfDay = now - (now % TimeUnit.DAYS.toMillis(1))
++            return _notifications.value.filter { it.timestamp >= startOfDay }
++        }
++        
++        /**
++         * 获取指定时间段内的通知
++         */
++        fun getNotificationsInRange(startTime: Long, endTime: Long): List<NotificationData> {
++            return _notifications.value.filter { 
++                it.timestamp in startTime..endTime 
++            }
++        }
++        
++        /**
++         * 获取指定应用的通知
++         */
++        fun getNotificationsForPackage(packageName: String): List<NotificationData> {
++            return _notifications.value.filter { it.packageName == packageName }
++        }
++        
++        /**
++         * 清除所有缓存的通知
++         */
++        fun clearNotifications() {
++            _notifications.value = emptyList()
++            _recentNotifications.value = emptyList()
++        }
++    }
++    
++    override fun onListenerConnected() {
++        super.onListenerConnected()
++        // 服务连接时，获取所有活动通知
++        refreshNotifications()
++    }
++
++    override fun onListenerDisconnected() {
++        super.onListenerDisconnected()
++    }
++
++    override fun onNotificationPosted(sbn: StatusBarNotification) {
++        super.onNotificationPosted(sbn)
++        addNotification(sbn)
++    }
++    
++    override fun onNotificationRemoved(sbn: StatusBarNotification) {
++        super.onNotificationRemoved(sbn)
++        // 通知被移除时，我们保留记录但标记为已移除
++        removeNotification(sbn)
++    }
++    
++    private fun refreshNotifications() {
++        try {
++            val activeNotifications = activeNotifications ?: return
++            val now = System.currentTimeMillis()
++            
++            val notificationList = activeNotifications
++                .mapNotNull { parseNotification(it) }
++                .sortedByDescending { it.timestamp }
++            
++            _notifications.value = notificationList.take(MAX_STORED_NOTIFICATIONS)
++            updateRecentNotifications(now)
++        } catch (e: Exception) {
++            e.printStackTrace()
++        }
++    }
++    
++    private fun addNotification(sbn: StatusBarNotification) {
++        val notification = parseNotification(sbn) ?: return
++        val now = System.currentTimeMillis()
++
++        // Dispatch to workflow notification triggers (no-op when no workflow uses them).
++        val currentList = _notifications.value.toMutableList()
++        
++        // 避免重复
++        val existingIndex = currentList.indexOfFirst { it.id == notification.id && it.packageName == notification.packageName }
++        if (existingIndex >= 0) {
++            currentList[existingIndex] = notification
++        } else {
++            currentList.add(0, notification)
++        }
++        
++        // 限制存储数量
++        _notifications.value = currentList
++            .sortedByDescending { it.timestamp }
++            .take(MAX_STORED_NOTIFICATIONS)
++        
++        updateRecentNotifications(now)
++    }
++    
++    private fun removeNotification(sbn: StatusBarNotification) {
++        val key = sbn.key
++        val currentList = _notifications.value.toMutableList()
++        val index = currentList.indexOfFirst { it.key == key }
++        
++        if (index >= 0) {
++            currentList.removeAt(index)
++            _notifications.value = currentList
++            updateRecentNotifications(System.currentTimeMillis())
++        }
++    }
++    
++    private fun updateRecentNotifications(now: Long) {
++        val threshold = now - RECENT_THRESHOLD_MS
++        _recentNotifications.value = _notifications.value
++            .filter { it.timestamp >= threshold }
++    }
++    
++    private fun parseNotification(sbn: StatusBarNotification): NotificationData? {
++        try {
++            val notification = sbn.notification
++            val extras = notification.extras
++            
++            val packageName = sbn.packageName
++            val appName = getAppName(packageName)
++            
++            // 获取通知标题和内容
++            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
++                ?: notification.tickerText?.toString()
++                ?: ""
++            
++            val content = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
++                ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
++                ?: ""
++            
++            // 跳过空通知
++            if (title.isBlank() && content.isBlank()) {
++                return null
++            }
++            
++            // 跳过某些系统通知
++            if (shouldSkipNotification(packageName, notification)) {
++                return null
++            }
++            
++            return NotificationData(
++                key = sbn.key,
++                id = sbn.id,
++                packageName = packageName,
++                appName = appName,
++                title = title,
++                content = content.take(1000), // 限制内容长度
++                timestamp = sbn.postTime,
++                category = notification.category,
++                priority = notification.priority,
++                isOngoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
++                isClearable = sbn.isClearable
++            )
++        } catch (e: Exception) {
++            return null
++        }
++    }
++    
++    private fun getAppName(packageName: String): String {
++        return try {
++            val appInfo = packageManager.getApplicationInfo(packageName, 0)
++            packageManager.getApplicationLabel(appInfo).toString()
++        } catch (e: PackageManager.NameNotFoundException) {
++            packageName
++        }
++    }
++    
++    private fun shouldSkipNotification(packageName: String, notification: Notification): Boolean {
++        // 跳过某些系统通知
++        val skipPackages = setOf(
++            "android",
++            "com.android.systemui"
++        )
++        
++        if (packageName in skipPackages) {
++            return true
++        }
++        
++        // 跳过持续进行的通知（如音乐播放器）
++        if (notification.flags and Notification.FLAG_ONGOING_EVENT != 0) {
++            return true
++        }
++        
++        return false
++    }
++}
++
++/**
++ * 通知数据模型
++ */
++data class NotificationData(
++    val key: String,              // 唯一标识
++    val id: Int,                  // 通知ID
++    val packageName: String,      // 包名
++    val appName: String,          // 应用名称
++    val title: String,            // 标题
++    val content: String,          // 内容
++    val timestamp: Long,          // 时间戳
++    val category: String? = null, // 分类
++    val priority: Int = 0,        // 优先级
++    val isOngoing: Boolean = false, // 是否持续进行
++    val isClearable: Boolean = true // 是否可清除
++)
+\ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
 index 0000000..7345f1e
@@ -29329,10 +29924,10 @@ index 0000000..8cff5d6
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
 new file mode 100644
-index 0000000..83ecde4
+index 0000000..49848cc
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,194 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -29486,6 +30081,30 @@ index 0000000..83ecde4
 +                                checked = displaySetting.sysToolCamera,
 +                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolCamera = it)) }
 +                            )
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("通知读取") },
++                        supportingContent = { Text("允许 AI 读取今天的通知，了解你的消息动态（需要「通知使用权」）") },
++                        trailingContent = {
++                            Switch(checked = displaySetting.sysToolNotifications,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolNotifications = it)) })
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("应用使用统计") },
++                        supportingContent = { Text("允许 AI 查看你的应用使用情况和轨迹（需要「使用情况访问」权限）") },
++                        trailingContent = {
++                            Switch(checked = displaySetting.sysToolAppUsage,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolAppUsage = it)) })
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("应用切换") },
++                        supportingContent = { Text("允许 AI 启动其它应用、把你拉回来、或用浏览器打开链接") },
++                        trailingContent = {
++                            Switch(checked = displaySetting.sysToolAppSwitch,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolAppSwitch = it)) })
 +                        }
 +                    )
 +                    item(
