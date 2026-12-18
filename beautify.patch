@@ -1987,7 +1987,7 @@ index 0000000..0a22902
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppSwitchTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppSwitchTool.kt
 new file mode 100644
-index 0000000..ea75b1d
+index 0000000..26dea2f
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppSwitchTool.kt
 @@ -0,0 +1,129 @@
@@ -2024,7 +2024,7 @@ index 0000000..ea75b1d
 + */
 +fun createAppSwitchTool(context: Context): Tool = Tool(
 +    name = "app_switch",
-+    needsApproval = true,
++    needsApproval = { true },
 +    description = "Switch the device screen to another app or bring the chat app to the front. " +
 +        "Actions: 'launch_app' (launch an app by package name), " +
 +        "'bring_chat_to_front' (bring this chat app to the foreground), " +
@@ -2123,7 +2123,7 @@ index 0000000..ea75b1d
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppUsageTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppUsageTool.kt
 new file mode 100644
-index 0000000..38b5070
+index 0000000..165f8bc
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppUsageTool.kt
 @@ -0,0 +1,101 @@
@@ -2153,7 +2153,7 @@ index 0000000..38b5070
 +fun createAppUsageTool(context: Context): Tool = Tool(
 +    name = "get_app_usage",
 +    description = "Get today's app usage statistics. Returns app names, usage time, and last used time.",
-+    needsApproval = true,
++    needsApproval = { true },
 +    parameters = {
 +        InputSchema.Obj(
 +            properties = buildJsonObject {
