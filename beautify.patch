@@ -32,19 +32,21 @@ index 25c4d85..e9da368 100644
      implementation(libs.jmdns)
  
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 449f263..8ff4acb 100644
+index 449f263..31daada 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -3,6 +3,8 @@
+@@ -3,7 +3,10 @@
    xmlns:tools="http://schemas.android.com/tools">
  
    <uses-permission android:name="android.permission.INTERNET" />
 +  <!-- Shizuku：借系统权限跑 shell 命令 -->
 +  <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
    <uses-permission android:name="android.permission.CAMERA" />
++  <uses-permission android:name="android.permission.READ_SMS" />
    <uses-permission android:name="android.permission.RECORD_AUDIO" />
    <uses-permission
-@@ -13,6 +15,10 @@
+     android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+@@ -13,6 +16,10 @@
    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -55,7 +57,7 @@ index 449f263..8ff4acb 100644
    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-@@ -54,6 +60,7 @@
+@@ -54,6 +61,7 @@
      android:enableOnBackInvokedCallback="true"
      android:fullBackupContent="@xml/backup_rules"
      android:icon="@mipmap/ic_launcher"
@@ -63,7 +65,7 @@ index 449f263..8ff4acb 100644
      android:label="@string/app_name"
      android:supportsRtl="true"
      android:theme="@style/Theme.Rikkahub"
-@@ -64,6 +71,21 @@
+@@ -64,6 +72,21 @@
        android:exported="false"
        android:label="@string/title_activity_safe_mode"
        android:theme="@style/Theme.Rikkahub" />
@@ -85,7 +87,7 @@ index 449f263..8ff4acb 100644
      <activity
        android:name=".RouteActivity"
        android:configChanges="keyboardHidden|orientation|screenSize"
-@@ -118,10 +140,22 @@
+@@ -118,10 +141,22 @@
        android:name="com.yalantis.ucrop.UCropActivity"
        android:theme="@style/Theme.AppCompat.Light.NoActionBar" />
  
@@ -108,7 +110,7 @@ index 449f263..8ff4acb 100644
      <service
        android:name=".service.WebServerService"
        android:exported="false"
-@@ -160,6 +194,14 @@
+@@ -160,6 +195,14 @@
          android:value="androidx.startup"
          tools:node="remove" />
      </provider>
@@ -192,7 +194,7 @@ index 173c9d8..f45cb22 100644
              .Builder(
                  CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID,
 diff --git a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
-index bef7871..77299a2 100644
+index bef7871..ae0240c 100644
 --- a/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/RouteActivity.kt
 @@ -1,220 +1,234 @@
@@ -632,7 +634,7 @@ index bef7871..77299a2 100644
          val destination = when (intent.action) {
              ACTION_TRANSLATE -> Screen.Translator
              Intent.ACTION_SEND -> Screen.ShareHandler(
-@@ -224,511 +238,613 @@ class RouteActivity : ComponentActivity() {
+@@ -224,511 +238,619 @@ class RouteActivity : ComponentActivity() {
              Intent.ACTION_PROCESS_TEXT -> Screen.ShareHandler(
                  text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty(),
              )
@@ -1049,6 +1051,9 @@ index bef7871..77299a2 100644
 +                            }
 +                            entry<Screen.SettingMemory> {
 +                                SettingMemoryPage()
++                            }
++                            entry<Screen.SettingSystemTools> {
++                                me.rerere.rikkahub.ui.pages.setting.SettingSystemToolsPage()
 +                            }
 +                            entry<Screen.SettingSticker> {
 +                                me.rerere.rikkahub.ui.pages.setting.SettingStickerPage()
@@ -1565,6 +1570,9 @@ index bef7871..77299a2 100644
 +    data object SettingMemory : Screen
 +
 +    @Serializable
++    data object SettingSystemTools : Screen
++
++    @Serializable
 +    data object SettingSticker : Screen
 +
 +    @Serializable
@@ -1749,8 +1757,346 @@ index 493fb16..80fae6e 100644
  
                  // 记忆
                  if (assistant.enableMemory) {
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AlarmTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AlarmTool.kt
+new file mode 100644
+index 0000000..6ce5bd6
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AlarmTool.kt
+@@ -0,0 +1,206 @@
++﻿/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.data.ai.tools
++
++import android.content.Context
++import android.content.Intent
++import android.provider.AlarmClock
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import kotlinx.serialization.json.putJsonObject
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++
++fun createAlarmTool(context: Context): Tool = Tool(
++    name = "set_alarm",
++    description = "Set an alarm on the user's device through the system clock app.",
++    needsApproval = true,
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("hour") {
++                    put("type", "integer")
++                    put("description", "Hour in 24-hour format (0-23).")
++                }
++                putJsonObject("minute") {
++                    put("type", "integer")
++                    put("description", "Minute (0-59).")
++                }
++                putJsonObject("label") {
++                    put("type", "string")
++                    put("description", "A label/name for the alarm (optional)")
++                }
++            },
++            required = listOf("hour", "minute")
++        )
++    },
++    execute = { args ->
++        val params = args.jsonObject
++        val hour = params["hour"]?.jsonPrimitive?.content?.toIntOrNull()
++        val minute = params["minute"]?.jsonPrimitive?.content?.toIntOrNull()
++        val label = params["label"]?.jsonPrimitive?.content ?: ""
++
++        if (hour == null || minute == null) {
++            return@Tool listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", "Missing required parameters: hour and minute")
++                }.toString()
++            ))
++        }
++
++        if (hour !in 0..23 || minute !in 0..59) {
++            return@Tool listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", "Invalid time: hour must be 0-23, minute must be 0-59")
++                }.toString()
++            ))
++        }
++
++        try {
++            val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
++                putExtra(AlarmClock.EXTRA_HOUR, hour)
++                putExtra(AlarmClock.EXTRA_MINUTES, minute)
++                if (label.isNotBlank()) {
++                    putExtra(AlarmClock.EXTRA_MESSAGE, label)
++                }
++                putExtra(AlarmClock.EXTRA_SKIP_UI, true)
++                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++            }
++
++            val activities = context.packageManager.queryIntentActivities(intent, 0)
++            if (activities.isNullOrEmpty()) {
++                return@Tool listOf(UIMessagePart.Text(
++                    buildJsonObject {
++                        put("success", false)
++                        put("error", "No clock app found that supports setting alarms")
++                    }.toString()
++                ))
++            }
++
++            context.startActivity(intent)
++
++            val displayHour = String.format("%02d", hour)
++            val displayMinute = String.format("%02d", minute)
++
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", true)
++                    put("alarm_time", "$displayHour:$displayMinute")
++                    put("label", label)
++                    put("message", "Alarm set for $displayHour:$displayMinute${if (label.isNotBlank()) " ($label)" else ""}")
++                }.toString()
++            ))
++        } catch (e: Exception) {
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", e.message ?: "Failed to set alarm")
++                }.toString()
++            ))
++        }
++    }
++)
++
++
++fun createTimerTool(context: Context): Tool = Tool(
++    name = "set_timer",
++    description = "Set a countdown timer on the user's device through the system clock app. Useful for reminders like 'remind me in 10 minutes' or 'set a 5-minute timer'.",
++    needsApproval = true,
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("seconds") {
++                    put("type", "integer")
++                    put("description", "Timer duration in seconds. For example, 300 for 5 minutes, 600 for 10 minutes. Must be positive.")
++                }
++                putJsonObject("label") {
++                    put("type", "string")
++                    put("description", "A label/name for the timer (optional)")
++                }
++            },
++            required = listOf("seconds")
++        )
++    },
++    execute = { args ->
++        val params = args.jsonObject
++        val seconds = params["seconds"]?.jsonPrimitive?.content?.toIntOrNull()
++        val label = params["label"]?.jsonPrimitive?.content ?: ""
++
++        if (seconds == null) {
++            return@Tool listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", "Missing required parameter: seconds")
++                }.toString()
++            ))
++        }
++
++        if (seconds <= 0) {
++            return@Tool listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", "Timer duration must be positive (seconds > 0)")
++                }.toString()
++            ))
++        }
++
++        try {
++            val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
++                putExtra(AlarmClock.EXTRA_LENGTH, seconds)
++                if (label.isNotBlank()) {
++                    putExtra(AlarmClock.EXTRA_MESSAGE, label)
++                }
++                putExtra(AlarmClock.EXTRA_SKIP_UI, true)
++                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++            }
++
++            val activities = context.packageManager.queryIntentActivities(intent, 0)
++            if (activities.isNullOrEmpty()) {
++                return@Tool listOf(UIMessagePart.Text(
++                    buildJsonObject {
++                        put("success", false)
++                        put("error", "No clock app found that supports setting timers")
++                    }.toString()
++                ))
++            }
++
++            context.startActivity(intent)
++
++            val minutes = seconds / 60
++            val remainingSeconds = seconds % 60
++            val displayTime = if (minutes > 0 && remainingSeconds > 0) {
++                "${minutes}m ${remainingSeconds}s"
++            } else if (minutes > 0) {
++                "${minutes}m"
++            } else {
++                "${remainingSeconds}s"
++            }
++
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", true)
++                    put("timer_seconds", seconds)
++                    put("timer_display", displayTime)
++                    put("label", label)
++                    put("message", "Timer set for $displayTime" + if (label.isNotBlank()) " ($label)" else "")
++                }.toString()
++            ))
++        } catch (e: Exception) {
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", e.message ?: "Failed to set timer")
++                }.toString()
++            ))
++        }
++    }
++)
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CameraTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CameraTool.kt
+new file mode 100644
+index 0000000..14bfbdb
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CameraTool.kt
+@@ -0,0 +1,120 @@
++﻿/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.data.ai.tools
++
++import android.content.Context
++import android.graphics.BitmapFactory
++import kotlinx.coroutines.runBlocking
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import kotlinx.serialization.json.putJsonObject
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.rikkahub.service.CameraService
++import me.rerere.rikkahub.utils.ImageUtils
++import java.io.File
++
++fun createCameraTool(context: Context): Tool {
++    val cameraService = CameraService(context)
++
++    return Tool(
++        name = "camera_capture",
++        description = "Take a photo with the device camera and return the image for visual analysis. The AI can then describe what it sees, identify objects, scenes, people, text, and more. Use this to understand the visual environment around the user.",
++        needsApproval = true,
++        parameters = {
++            InputSchema.Obj(
++                properties = buildJsonObject {
++                    putJsonObject("flash") {
++                        put("type", "boolean")
++                        put("description", "Whether to use flash (default false)")
++                    }
++                    putJsonObject("front_camera") {
++                        put("type", "boolean")
++                        put("description", "Whether to use front camera (default false)")
++                    }
++                }
++            )
++        },
++        execute = { args ->
++            val params = args.jsonObject
++            try {
++                val useFlash = params["flash"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
++                val useFrontCamera = params["front_camera"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
++
++                // Take photo using CameraService (suspend function)
++                val result = runBlocking {
++                    cameraService.capturePhoto(
++                        useFrontCamera = useFrontCamera,
++                        enableFlash = useFlash
++                    )
++                }
++
++                if (!result.success || result.imageData == null) {
++                    return@Tool listOf(UIMessagePart.Text(
++                        buildJsonObject {
++                            put("success", false)
++                            put("error", result.error ?: "Failed to capture photo. Camera may be in use or permission not granted.")
++                        }.toString()
++                    ))
++                }
++
++                // Save original high-res photo to file (preserved for user)
++                val cameraDir = File(context.filesDir, "camera_captures").apply { mkdirs() }
++                val originalFile = File(cameraDir, "capture_${System.currentTimeMillis()}_original.jpg")
++                originalFile.outputStream().use { output ->
++                    output.write(result.imageData)
++                }
++
++                // Compress image for AI - limit to 2048px max dimension, JPEG quality 85
++                // This prevents sending oversized images to vision APIs (which can cause 400 errors)
++                val compressedForAI = try {
++                    val originalBitmap = BitmapFactory.decodeByteArray(result.imageData, 0, result.imageData.size)
++                    if (originalBitmap != null) {
++                        val compressed = ImageUtils.compressBitmapForAI(originalBitmap, maxSize = 2048, quality = 85)
++                        // Save compressed version as a separate file for AI
++                        val compressedFile = File(cameraDir, "capture_${System.currentTimeMillis()}_ai.jpg")
++                        compressedFile.outputStream().use { output ->
++                            output.write(compressed)
++                        }
++                        if (!originalBitmap.isRecycled) {
++                            originalBitmap.recycle()
++                        }
++                        "file://${compressedFile.absolutePath}"
++                    } else {
++                        // If bitmap decode fails, fall back to original
++                        "file://${originalFile.absolutePath}"
++                    }
++                } catch (e: Exception) {
++                    // If compression fails, fall back to original file
++                    "file://${originalFile.absolutePath}"
++                }
++
++                listOf(
++                    UIMessagePart.Text(
++                        buildJsonObject {
++                            put("success", true)
++                            put("message", "Photo captured successfully. The image is attached for visual analysis.")
++                        }.toString()
++                    ),
++                    UIMessagePart.Image(
++                        url = compressedForAI
++                    )
++                )
++            } catch (e: Exception) {
++                listOf(UIMessagePart.Text(
++                    buildJsonObject {
++                        put("success", false)
++                        put("error", "Camera capture failed: ${e.stackTraceToString().take(800)}")
++                    }.toString()
++                ))
++            }
++        }
++    )
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
-index 8cbf970..ae321e9 100644
+index 8cbf970..5719e83 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 @@ -27,7 +27,9 @@ class InvalidMcpServerNamesException(val names: List<String>) :
@@ -1763,7 +2109,7 @@ index 8cbf970..ae321e9 100644
      private val memoryRepository: MemoryRepository,
      private val conversationRepository: ConversationRepository,
      private val localTools: LocalTools,
-@@ -56,6 +58,29 @@ class ChatToolFactory(
+@@ -56,10 +58,42 @@ class ChatToolFactory(
                  )
              )
          }
@@ -1793,7 +2139,21 @@ index 8cbf970..ae321e9 100644
          if (shouldUseExternalWebSearch(assistant, model)) {
              addAll(createSearchTools(settings))
          }
-@@ -74,17 +99,16 @@ class ChatToolFactory(
+-        addAll(localTools.getTools(assistant.localTools))
++        val sysTools = buildList {
++            val d = settings.displaySetting
++            if (d.sysToolToast) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Toast)
++            if (d.sysToolNotifPost) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.NotificationPost)
++            if (d.sysToolAlarm) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Alarm)
++            if (d.sysToolTimer) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Timer)
++            if (d.sysToolCamera) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Camera)
++            if (d.sysToolSms) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Sms)
++        }
++        addAll(localTools.getTools(assistant.localTools + sysTools))
+         if (assistant.enableRecentChatsReference) {
+             addAll(createConversationTools(conversationRepository, assistant.id))
+         }
+@@ -74,17 +108,16 @@ class ChatToolFactory(
          }
  
          val mcpTools = mcpManager.getAllAvailableTools()
@@ -2235,6 +2595,146 @@ index 0000000..7937377
 +        },
 +    ),
 +)
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NotificationPostTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NotificationPostTool.kt
+new file mode 100644
+index 0000000..9f00c6f
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NotificationPostTool.kt
+@@ -0,0 +1,134 @@
++﻿/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.data.ai.tools
++
++import android.app.NotificationChannel
++import android.app.NotificationManager
++import android.content.Context
++import androidx.core.app.NotificationCompat
++import androidx.core.app.NotificationManagerCompat
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.intOrNull
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import kotlinx.serialization.json.putJsonObject
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.common.android.Logging
++
++private const val CHANNEL_ID = "rikkahub_ai_tool"
++
++fun createNotificationPostTool(context: Context): Tool = Tool(
++    name = "post_notification",
++    description = "Post a system notification to the user. Requires notification permission.",
++    needsApproval = true,
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("title") {
++                    put("type", "string")
++                    put("description", "Notification title (required)")
++                }
++                putJsonObject("body") {
++                    put("type", "string")
++                    put("description", "Notification body text (optional)")
++                }
++                putJsonObject("id") {
++                    put("type", "integer")
++                    put("description", "Notification ID. If not provided, uses current timestamp in seconds.")
++                }
++            },
++            required = listOf("title")
++        )
++    },
++    execute = { args ->
++        val params = args.jsonObject
++        val title = params["title"]?.jsonPrimitive?.contentOrNull
++        val body = params["body"]?.jsonPrimitive?.contentOrNull ?: ""
++        val id = params["id"]?.jsonPrimitive?.intOrNull ?: (System.currentTimeMillis() / 1000).toInt()
++
++        if (title.isNullOrBlank()) {
++            return@Tool listOf(UIMessagePart.Text(
++                buildJsonObject { put("success", false); put("error", "Missing required parameter 'title'") }.toString()
++            ))
++        }
++
++        try {
++            val manager = NotificationManagerCompat.from(context)
++
++            if (!manager.areNotificationsEnabled()) {
++                Logging.log("NotificationPostTool", "Notifications not enabled")
++                return@Tool listOf(UIMessagePart.Text(
++                    buildJsonObject {
++                        put("success", false)
++                        put("error", "Notifications are not enabled for this app")
++                        put("needs_permission", "POST_NOTIFICATIONS")
++                    }.toString()
++                ))
++            }
++
++            // Create channel if not exists
++            val nm = context.getSystemService(NotificationManager::class.java)
++            if (nm != null) {
++                val existingChannel = nm.getNotificationChannel(CHANNEL_ID)
++                if (existingChannel == null) {
++                    try {
++                        val channel = NotificationChannel(
++                            CHANNEL_ID,
++                            "AI Tool Notifications",
++                            NotificationManager.IMPORTANCE_DEFAULT
++                        ).apply {
++                            description = "Notifications posted by AI tools"
++                        }
++                        nm.createNotificationChannel(channel)
++                    } catch (e: Exception) {
++                        Logging.log("NotificationPostTool", "Failed to create notification channel: ${e.message}")
++                    }
++                }
++            }
++
++            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
++                .setSmallIcon(android.R.drawable.ic_dialog_info)
++                .setContentTitle(title)
++                .setContentText(body)
++                .setAutoCancel(true)
++                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
++                .build()
++
++            manager.notify(id, notification)
++
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", true)
++                    put("notification_id", id)
++                    put("title", title)
++                    put("message", "Notification posted: $title")
++                }.toString()
++            ))
++        } catch (e: SecurityException) {
++            Logging.log("NotificationPostTool", "SecurityException: ${e.message}\n${e.stackTraceToString()}")
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", "SecurityException: ${e.message}")
++                    put("needs_permission", "POST_NOTIFICATIONS")
++                }.toString()
++            ))
++        } catch (e: Exception) {
++            Logging.log("NotificationPostTool", "Unexpected error: ${e.message}\n${e.stackTraceToString()}")
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", e.message ?: "Unknown error")
++                }.toString()
++            ))
++        }
++    }
++)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ShellTools.kt
 new file mode 100644
 index 0000000..547a92a
@@ -2411,6 +2911,167 @@ index 0000000..547a92a
 +        ))
 +    }
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/SmsTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/SmsTool.kt
+new file mode 100644
+index 0000000..7859263
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/SmsTool.kt
+@@ -0,0 +1,154 @@
++﻿/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.data.ai.tools
++
++import android.content.Context
++import android.provider.Telephony
++import kotlinx.serialization.json.JsonPrimitive
++import kotlinx.serialization.json.buildJsonArray
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.intOrNull
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import kotlinx.serialization.json.putJsonObject
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
++
++fun createSmsTool(context: Context): Tool = Tool(
++    name = "read_sms",
++    needsApproval = true,
++    description = "Read SMS messages from the device inbox. " +
++        "Can filter by sender, keyword, and time range. " +
++        "Returns sender, content, timestamp, and read status. " +
++        "Requires READ_SMS permission to be granted.",
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("limit") {
++                    put("type", JsonPrimitive("integer"))
++                    put("description", JsonPrimitive("Maximum number of SMS messages to return (default 20)"))
++                }
++                putJsonObject("sender") {
++                    put("type", JsonPrimitive("string"))
++                    put("description", JsonPrimitive("Filter by sender phone number or name (optional)"))
++                }
++                putJsonObject("keyword") {
++                    put("type", JsonPrimitive("string"))
++                    put("description", JsonPrimitive("Filter by keyword in SMS content (optional)"))
++                }
++                putJsonObject("since_days") {
++                    put("type", JsonPrimitive("integer"))
++                    put("description", JsonPrimitive("Only return SMS from the last N days (default 7)"))
++                }
++            }
++        )
++    },
++    execute = { args ->
++        val params = args.jsonObject
++        val limit = params["limit"]?.jsonPrimitive?.intOrNull ?: 20
++        val sender = params["sender"]?.jsonPrimitive?.contentOrNull
++        val keyword = params["keyword"]?.jsonPrimitive?.contentOrNull
++        val sinceDays = params["since_days"]?.jsonPrimitive?.intOrNull ?: 7
++
++        val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
++
++        try {
++            val sinceTime = System.currentTimeMillis() - (sinceDays.toLong() * 24 * 60 * 60 * 1000)
++
++            val selection = buildString {
++                append("${Telephony.Sms.DATE} >= ?")
++                if (!sender.isNullOrBlank()) {
++                    append(" AND ${Telephony.Sms.ADDRESS} LIKE ?")
++                }
++                if (!keyword.isNullOrBlank()) {
++                    append(" AND ${Telephony.Sms.BODY} LIKE ?")
++                }
++            }
++
++            val selectionArgs = mutableListOf<String>().apply {
++                add(sinceTime.toString())
++                if (!sender.isNullOrBlank()) {
++                    add("%$sender%")
++                }
++                if (!keyword.isNullOrBlank()) {
++                    add("%$keyword%")
++                }
++            }
++
++            val cursor = context.contentResolver.query(
++                Telephony.Sms.Inbox.CONTENT_URI,
++                arrayOf(
++                    Telephony.Sms.ADDRESS,
++                    Telephony.Sms.BODY,
++                    Telephony.Sms.DATE,
++                    Telephony.Sms.READ
++                ),
++                selection,
++                selectionArgs.toTypedArray(),
++                "${Telephony.Sms.DATE} DESC"
++            )
++
++            if (cursor == null) {
++                return@Tool listOf(UIMessagePart.Text(
++                    buildJsonObject {
++                        put("success", false)
++                        put("error", JsonPrimitive("Unable to access SMS inbox. Permission may not be granted."))
++                    }.toString()
++                ))
++            }
++
++            val messages = buildJsonArray {
++                cursor.use {
++                    var count = 0
++                    while (it.moveToNext() && count < limit) {
++                        val address = it.getString(0) ?: ""
++                        val body = it.getString(1) ?: ""
++                        val date = it.getLong(2)
++                        val read = it.getInt(3)
++
++                        add(buildJsonObject {
++                            put("sender", JsonPrimitive(address))
++                            put("content", JsonPrimitive(body))
++                            put("date", JsonPrimitive(dateFormat.format(Date(date))))
++                            put("timestamp", date)
++                            put("is_read", read == 1)
++                        })
++                        count++
++                    }
++                }
++            }
++
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", true)
++                    put("count", messages.size)
++                    put("messages", messages)
++                }.toString()
++            ))
++        } catch (e: SecurityException) {
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", JsonPrimitive("READ_SMS permission not granted. Please grant SMS permission in app settings."))
++                }.toString()
++            ))
++        } catch (e: Exception) {
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", JsonPrimitive(e.message ?: "Unknown error"))
++                }.toString()
++            ))
++        }
++    }
++)
+\ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/StickerTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/StickerTools.kt
 new file mode 100644
 index 0000000..eebb6a4
@@ -2467,6 +3128,160 @@ index 0000000..eebb6a4
 +        )
 +    )
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ToastTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ToastTool.kt
+new file mode 100644
+index 0000000..47f0708
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ToastTool.kt
+@@ -0,0 +1,83 @@
++﻿/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.data.ai.tools
++
++import android.content.Context
++import android.os.Handler
++import android.os.Looper
++import android.widget.Toast
++import kotlinx.serialization.json.buildJsonObject
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.contentOrNull
++import kotlinx.serialization.json.jsonPrimitive
++import kotlinx.serialization.json.put
++import kotlinx.serialization.json.putJsonObject
++import me.rerere.ai.core.InputSchema
++import me.rerere.ai.core.Tool
++import me.rerere.ai.ui.UIMessagePart
++import me.rerere.common.android.Logging
++
++fun createToastTool(context: Context): Tool = Tool(
++    name = "show_toast",
++    description = "Show a brief Toast notification on the screen. Use sparingly only for short feedback. Do not use frequently.",
++    parameters = {
++        InputSchema.Obj(
++            properties = buildJsonObject {
++                putJsonObject("text") {
++                    put("type", "string")
++                    put("description", "The text to display in the toast.")
++                }
++                putJsonObject("long") {
++                    put("type", "boolean")
++                    put("description", "Whether to use long duration (3.5s) instead of short (2s). Default false.")
++                }
++            },
++            required = listOf("text")
++        )
++    },
++    execute = { args ->
++        val params = args.jsonObject
++        val text = params["text"]?.jsonPrimitive?.contentOrNull
++        val long = params["long"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
++
++        if (text.isNullOrBlank()) {
++            return@Tool listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", "Missing required parameter 'text'")
++                }.toString()
++            ))
++        }
++
++        try {
++            Handler(Looper.getMainLooper()).post {
++                try {
++                    Toast.makeText(context, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
++                } catch (e: Exception) {
++                    Logging.log("ToastTool", "Failed to show toast on main thread: ${e.message}\n${e.stackTraceToString()}")
++                }
++            }
++
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", true)
++                    put("text", text)
++                    put("long", long)
++                    put("message", "Toast shown: $text")
++                }.toString()
++            ))
++        } catch (e: Exception) {
++            Logging.log("ToastTool", "Unexpected error: ${e.message}\n${e.stackTraceToString()}")
++            listOf(UIMessagePart.Text(
++                buildJsonObject {
++                    put("success", false)
++                    put("error", e.message ?: "Unknown error")
++                }.toString()
++            ))
++        }
++    }
++)
+\ No newline at end of file
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
+index d56ae42..c4407ba 100644
+--- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
+@@ -32,4 +32,28 @@ sealed class LocalToolOption {
+     @Serializable
+     @SerialName("calendar")
+     data object Calendar : LocalToolOption()
++
++    @Serializable
++    @SerialName("toast")
++    data object Toast : LocalToolOption()
++
++    @Serializable
++    @SerialName("notification_post")
++    data object NotificationPost : LocalToolOption()
++
++    @Serializable
++    @SerialName("alarm")
++    data object Alarm : LocalToolOption()
++
++    @Serializable
++    @SerialName("timer")
++    data object Timer : LocalToolOption()
++
++    @Serializable
++    @SerialName("camera")
++    data object Camera : LocalToolOption()
++
++    @Serializable
++    @SerialName("sms")
++    data object Sms : LocalToolOption()
+ }
+diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
+index aa90278..5d39587 100644
+--- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
++++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
+@@ -28,6 +28,13 @@ class LocalTools(
+ 
+     val calendarCreateTool by lazy { buildCalendarCreateTool(context) }
+ 
++    val toastTool by lazy { me.rerere.rikkahub.data.ai.tools.createToastTool(context) }
++    val notificationPostTool by lazy { me.rerere.rikkahub.data.ai.tools.createNotificationPostTool(context) }
++    val alarmTool by lazy { me.rerere.rikkahub.data.ai.tools.createAlarmTool(context) }
++    val timerTool by lazy { me.rerere.rikkahub.data.ai.tools.createTimerTool(context) }
++    val cameraTool by lazy { me.rerere.rikkahub.data.ai.tools.createCameraTool(context) }
++    val smsTool by lazy { me.rerere.rikkahub.data.ai.tools.createSmsTool(context) }
++
+     fun getTools(options: List<LocalToolOption>): List<Tool> {
+         val tools = mutableListOf<Tool>()
+         if (options.contains(LocalToolOption.JavascriptEngine)) {
+@@ -52,6 +59,12 @@ class LocalTools(
+             tools.add(calendarQueryTool)
+             tools.add(calendarCreateTool)
+         }
++        if (options.contains(LocalToolOption.Toast)) tools.add(toastTool)
++        if (options.contains(LocalToolOption.NotificationPost)) tools.add(notificationPostTool)
++        if (options.contains(LocalToolOption.Alarm)) tools.add(alarmTool)
++        if (options.contains(LocalToolOption.Timer)) tools.add(timerTool)
++        if (options.contains(LocalToolOption.Camera)) tools.add(cameraTool)
++        if (options.contains(LocalToolOption.Sms)) tools.add(smsTool)
+         return tools
+     }
+ }
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/CompanionTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/CompanionTransformer.kt
 new file mode 100644
 index 0000000..d5f6c96
@@ -3163,7 +3978,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..69faa12 100644
+index 205e822..83c3cc7 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -3512,10 +4327,17 @@ index 205e822..69faa12 100644
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -635,6 +850,12 @@ data class DisplaySetting(
+@@ -635,6 +850,19 @@ data class DisplaySetting(
      val pasteLongTextAsFile: Boolean = false,
      val pasteLongTextThreshold: Int = 1000,
      val sendOnEnter: Boolean = false,
++    // ---- 系统工具（设置 → 系统工具）----
++    val sysToolToast: Boolean = false,
++    val sysToolNotifPost: Boolean = false,
++    val sysToolAlarm: Boolean = false,
++    val sysToolTimer: Boolean = false,
++    val sysToolCamera: Boolean = false,
++    val sysToolSms: Boolean = false,
 +    /** 报错自动重试：生成失败（上游过载之类）就自动重新生成，直到成功 */
 +    val autoRetryOnError: Boolean = false,
 +    /** 自动重试最多几次 */
@@ -3525,7 +4347,7 @@ index 205e822..69faa12 100644
      val enableAutoScroll: Boolean = true,
      val enableLatexRendering: Boolean = true,
      val enableBlurEffect: Boolean = false,
-@@ -642,10 +863,291 @@ data class DisplaySetting(
+@@ -642,10 +870,291 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -6904,6 +7726,465 @@ index cba723d..64de769 100644
              memoryRepository = get(),
              conversationRepository = get(),
              localTools = get(),
+diff --git a/app/src/main/java/me/rerere/rikkahub/service/CameraService.kt b/app/src/main/java/me/rerere/rikkahub/service/CameraService.kt
+new file mode 100644
+index 0000000..f973c80
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/service/CameraService.kt
+@@ -0,0 +1,453 @@
++﻿/*
++ * Emyth
++ * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
++ * 本项目基于 GNU AGPL v3 开源，详见根目录 LICENSE 文件
++ */
++
++package me.rerere.rikkahub.service
++
++import android.content.Context
++import android.graphics.Bitmap
++import android.graphics.BitmapFactory
++import android.graphics.ImageFormat
++import android.graphics.Rect
++import android.graphics.YuvImage
++import android.hardware.camera2.CameraAccessException
++import android.hardware.camera2.CameraCaptureSession
++import android.hardware.camera2.CameraCharacteristics
++import android.hardware.camera2.CameraDevice
++import android.hardware.camera2.CameraManager
++import android.hardware.camera2.CaptureRequest
++import android.hardware.display.DisplayManager
++import android.media.Image
++import android.media.ImageReader
++import android.os.Build
++import android.os.Handler
++import android.os.HandlerThread
++import android.util.Size
++import android.view.Display
++import android.view.Surface
++import kotlinx.coroutines.channels.awaitClose
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.callbackFlow
++import kotlinx.coroutines.suspendCancellableCoroutine
++import java.io.ByteArrayOutputStream
++import java.nio.ByteBuffer
++import kotlin.coroutines.resume
++import kotlin.coroutines.resumeWithException
++
++/**
++ * 后台相机服务
++ * 允许AI在后台直接拍照，不需要打开相机预览界面
++ */
++class CameraService(private val context: Context) {
++    
++    private val cameraManager: CameraManager = 
++        context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
++    
++    private var cameraDevice: CameraDevice? = null
++    private var captureSession: CameraCaptureSession? = null
++    private var imageReader: ImageReader? = null
++    private var backgroundThread: HandlerThread? = null
++    private var backgroundHandler: Handler? = null
++    
++    /**
++     * 相机信息
++     */
++    data class CameraInfo(
++        val cameraId: String,
++        val facing: Int, // CameraCharacteristics.LENS_FACING_FRONT 或 BACK
++        val resolution: Size,
++        val isFlashAvailable: Boolean
++    )
++    
++    /**
++     * 拍照结果
++     */
++    data class CaptureResult(
++        val success: Boolean,
++        val imageData: ByteArray? = null,
++        val bitmap: Bitmap? = null,
++        val error: String? = null,
++        val timestamp: Long = System.currentTimeMillis()
++    ) {
++        override fun equals(other: Any?): Boolean {
++            if (this === other) return true
++            if (other !is CaptureResult) return false
++            return success == other.success && 
++                   error == other.error && 
++                   timestamp == other.timestamp
++        }
++        
++        override fun hashCode(): Int {
++            var result = success.hashCode()
++            result = 31 * result + (error?.hashCode() ?: 0)
++            result = 31 * result + timestamp.hashCode()
++            return result
++        }
++    }
++    
++    /**
++     * 获取可用的相机列表
++     */
++    fun getAvailableCameras(): List<CameraInfo> {
++        val cameras = mutableListOf<CameraInfo>()
++        
++        try {
++            val cameraIds = cameraManager.cameraIdList
++            
++            for (cameraId in cameraIds) {
++                val characteristics = cameraManager.getCameraCharacteristics(cameraId)
++                
++                val facing = characteristics.get(CameraCharacteristics.LENS_FACING) 
++                    ?: CameraCharacteristics.LENS_FACING_BACK
++                
++                val streamConfigMap = characteristics.get(
++                    CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
++                )
++                
++                if (streamConfigMap != null) {
++                    val sizes = streamConfigMap.getOutputSizes(ImageFormat.JPEG)
++                    val maxSize = sizes?.maxByOrNull { it.width * it.height } ?: Size(1920, 1080)
++                    
++                    val flashAvailable = characteristics.get(
++                        CameraCharacteristics.FLASH_INFO_AVAILABLE
++                    ) ?: false
++                    
++                    cameras.add(CameraInfo(
++                        cameraId = cameraId,
++                        facing = facing,
++                        resolution = maxSize,
++                        isFlashAvailable = flashAvailable
++                    ))
++                }
++            }
++        } catch (e: CameraAccessException) {
++            e.printStackTrace()
++        }
++        
++        return cameras
++    }
++    
++    /**
++     * 获取后置相机ID
++     */
++    fun getBackCameraId(): String? {
++        return getAvailableCameras()
++            .firstOrNull { it.facing == CameraCharacteristics.LENS_FACING_BACK }
++            ?.cameraId
++    }
++    
++    /**
++     * 获取前置相机ID
++     */
++    fun getFrontCameraId(): String? {
++        return getAvailableCameras()
++            .firstOrNull { it.facing == CameraCharacteristics.LENS_FACING_FRONT }
++            ?.cameraId
++    }
++    
++    /**
++     * 后台拍照
++     * 
++     * @param useFrontCamera 是否使用前置摄像头
++     * @param enableFlash 是否开启闪光灯
++     * @return 拍照结果
++     */
++    suspend fun capturePhoto(
++        useFrontCamera: Boolean = false,
++        enableFlash: Boolean = false
++    ): CaptureResult = suspendCancellableCoroutine { continuation ->
++        var cameraDevice: CameraDevice? = null
++        var captureSession: CameraCaptureSession? = null
++        var imageReader: ImageReader? = null
++        var previewReader: ImageReader? = null
++        var backgroundThread: HandlerThread? = null
++        var backgroundHandler: Handler? = null
++        
++        try {
++            // 选择相机
++            val cameraId = if (useFrontCamera) {
++                getFrontCameraId() ?: getBackCameraId()
++            } else {
++                getBackCameraId() ?: getFrontCameraId()
++            }
++            
++            if (cameraId == null) {
++                continuation.resume(CaptureResult(
++                    success = false,
++                    error = "No camera available"
++                ))
++                return@suspendCancellableCoroutine
++            }
++            
++            // 获取相机信息
++            val characteristics = cameraManager.getCameraCharacteristics(cameraId)
++            val streamConfigMap = characteristics.get(
++                CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP
++            )
++            
++            if (streamConfigMap == null) {
++                continuation.resume(CaptureResult(
++                    success = false,
++                    error = "Camera configuration not available"
++                ))
++                return@suspendCancellableCoroutine
++            }
++            
++            // 选择最大分辨率
++            val sizes = streamConfigMap.getOutputSizes(ImageFormat.JPEG)
++            val maxSize = sizes.maxByOrNull { it.width * it.height }
++                ?: Size(1920, 1080)
++            
++            // 启动后台线程
++            backgroundThread = HandlerThread("CameraBackground").apply { start() }
++            backgroundHandler = Handler(backgroundThread.looper)
++            
++            // 创建预览用 ImageReader（YUV，低分辨率），让 AF/AE/AWB 有画面可收敛
++            val previewSize = Size(640, 480)
++            previewReader = ImageReader.newInstance(
++                previewSize.width,
++                previewSize.height,
++                ImageFormat.YUV_420_888,
++                2
++            ).apply {
++                setOnImageAvailableListener({ reader ->
++                    val img = reader.acquireLatestImage()
++                    img?.close()
++                }, backgroundHandler)
++            }
++
++            // 创建ImageReader
++            imageReader = ImageReader.newInstance(
++                maxSize.width,
++                maxSize.height,
++                ImageFormat.JPEG,
++                1
++            ).apply {
++                setOnImageAvailableListener({ reader ->
++                    try {
++                        val image = reader.acquireLatestImage()
++                        if (image != null) {
++                            val buffer = image.planes[0].buffer
++                            val bytes = ByteArray(buffer.remaining())
++                            buffer.get(bytes)
++                            image.close()
++                            
++                            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
++                            
++                            // 清理资源
++                            captureSession?.close()
++                            cameraDevice?.close()
++                            previewReader?.close()
++                            imageReader?.close()
++                            backgroundThread?.quitSafely()
++                            
++                            continuation.resume(CaptureResult(
++                                success = true,
++                                imageData = bytes,
++                                bitmap = bitmap
++                            ))
++                        }
++                    } catch (e: Exception) {
++                        continuation.resume(CaptureResult(
++                            success = false,
++                            error = "Failed to process image: ${e.message}"
++                        ))
++                    }
++                }, backgroundHandler)
++            }
++            
++            // 打开相机
++            cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
++                override fun onOpened(camera: CameraDevice) {
++                    cameraDevice = camera
++                    
++                    try {
++                        // 创建捕获会话
++                        val surfaces = listOf(previewReader!!.surface, imageReader!!.surface)
++                        
++                        camera.createCaptureSession(
++                            surfaces,
++                            object : CameraCaptureSession.StateCallback() {
++                                override fun onConfigured(session: CameraCaptureSession) {
++                                    captureSession = session
++                                    
++                                    try {
++                                        // 创建捕获请求
++                                        val captureRequestBuilder = camera.createCaptureRequest(
++                                            CameraDevice.TEMPLATE_STILL_CAPTURE
++                                        ).apply {
++                                            addTarget(imageReader!!.surface)
++                                            
++                                            // 设置闪光灯
++                                            if (enableFlash) {
++                                                set(
++                                                    CaptureRequest.FLASH_MODE,
++                                                    CaptureRequest.FLASH_MODE_SINGLE
++                                                )
++                                            }
++                                            
++                                            // 设置自动对焦
++                                            set(
++                                                CaptureRequest.CONTROL_AF_MODE,
++                                                CaptureRequest.CONTROL_AF_MODE_AUTO
++                                            )
++                                            
++                                            // 设置自动曝光
++                                            set(
++                                                CaptureRequest.CONTROL_AE_MODE,
++                                                CaptureRequest.CONTROL_AE_MODE_ON
++                                            )
++                                            
++                                            // 设置自动白平衡（修粉色偏色）
++                                            set(
++                                                CaptureRequest.CONTROL_AWB_MODE,
++                                                CaptureRequest.CONTROL_AWB_MODE_AUTO
++                                            )
++                                            
++                                            // 设置方向 - 使用Display.rotation计算正确的JPEG方向
++                                            set(
++                                                CaptureRequest.JPEG_ORIENTATION,
++                                                getJpegOrientation(characteristics, useFrontCamera)
++                                            )
++                                        }
++                                        
++                                        // 先跑预览让 AF/AE/AWB 收敛（修糊和过曝）
++                                        val previewRequest = camera.createCaptureRequest(
++                                            CameraDevice.TEMPLATE_PREVIEW
++                                        ).apply {
++                                            addTarget(previewReader!!.surface)
++                                            set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
++                                            set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)
++                                            set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
++                                        }
++                                        session.setRepeatingRequest(previewRequest.build(), null, backgroundHandler)
++                                        
++                                        // 延迟约 800ms，等对焦/曝光/白平衡稳定后再拍正式照片
++                                        backgroundHandler.postDelayed({
++                                            try {
++                                                session.stopRepeating()
++                                                session.capture(
++                                                    captureRequestBuilder.build(),
++                                                    null,
++                                                    backgroundHandler
++                                                )
++                                            } catch (e: CameraAccessException) {
++                                                continuation.resume(CaptureResult(
++                                                    success = false,
++                                                    error = "Failed to capture: ${e.message}"
++                                                ))
++                                            }
++                                        }, 800)
++                                    } catch (e: CameraAccessException) {
++                                        continuation.resume(CaptureResult(
++                                            success = false,
++                                            error = "Failed to capture: ${e.message}"
++                                        ))
++                                    }
++                                }
++                                
++                                override fun onConfigureFailed(session: CameraCaptureSession) {
++                                    continuation.resume(CaptureResult(
++                                        success = false,
++                                        error = "Camera session configuration failed"
++                                    ))
++                                }
++                            },
++                            backgroundHandler
++                        )
++                    } catch (e: CameraAccessException) {
++                        continuation.resume(CaptureResult(
++                            success = false,
++                            error = "Failed to create capture session: ${e.message}"
++                        ))
++                    }
++                }
++                
++                override fun onDisconnected(camera: CameraDevice) {
++                    camera.close()
++                    cameraDevice = null
++                }
++                
++                override fun onError(camera: CameraDevice, error: Int) {
++                    camera.close()
++                    cameraDevice = null
++                    continuation.resume(CaptureResult(
++                        success = false,
++                        error = "Camera error: $error"
++                    ))
++                }
++            }, backgroundHandler)
++            
++        } catch (e: CameraAccessException) {
++            continuation.resume(CaptureResult(
++                success = false,
++                error = "Camera access error: ${e.message}"
++            ))
++        } catch (e: SecurityException) {
++            continuation.resume(CaptureResult(
++                success = false,
++                error = "Camera permission not granted"
++            ))
++        }
++        
++        // 取消时清理资源
++        continuation.invokeOnCancellation {
++            captureSession?.close()
++            cameraDevice?.close()
++            previewReader?.close()
++            imageReader?.close()
++            backgroundThread?.quitSafely()
++        }
++    }
++    
++    /**
++     * 获取JPEG方向
++     * 使用Display.rotation获取设备实际旋转角度，结合摄像头传感器方向和镜头朝向计算正确的JPEG方向
++     *
++     * @param characteristics 摄像头特性
++     * @param isFrontCamera 是否为前置摄像头（前置需要镜像处理）
++     * @return JPEG方向角度（0/90/180/270）
++     */
++    private fun getJpegOrientation(
++        characteristics: CameraCharacteristics,
++        isFrontCamera: Boolean
++    ): Int {
++        val sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION)
++            ?: return 0
++
++        // 获取设备显示的旋转角度
++        // 使用 DisplayManager 获取旋转角度，不要求可视 Context（Activity/WindowContext），
++        // 适合后台服务场景。context.display 和 windowManager.defaultDisplay 在后台会抛
++        // UnsupportedOperationException: Tried to obtain display from a Context not associated with one.
++        val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
++        val rotation = displayManager.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
++
++        // 将Display rotation转换为角度
++        val degrees = when (rotation) {
++            Surface.ROTATION_0 -> 0
++            Surface.ROTATION_90 -> 90
++            Surface.ROTATION_180 -> 180
++            Surface.ROTATION_270 -> 270
++            else -> 0
++        }
++
++        // 根据摄像头朝向计算JPEG方向
++        // 后置摄像头: jpegOrientation = (sensorOrientation - degrees + 360) % 360
++        // 前置摄像头(镜像): jpegOrientation = (sensorOrientation + degrees) % 360
++        return if (isFrontCamera) {
++            (sensorOrientation + degrees) % 360
++        } else {
++            (sensorOrientation - degrees + 360) % 360
++        }
++    }
++    
++    /**
++     * 检查是否有相机权限
++     */
++    fun hasCameraPermission(): Boolean {
++        return context.checkSelfPermission(android.Manifest.permission.CAMERA) ==
++                android.content.pm.PackageManager.PERMISSION_GRANTED
++    }
++}
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatGenerationForegroundService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatGenerationForegroundService.kt
 index bc4a859..9f9df37 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatGenerationForegroundService.kt
@@ -22905,7 +24186,7 @@ index 0000000..b101c87
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
-index bad86ed..c516b3b 100644
+index bad86ed..247335e 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingPage.kt
 @@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
@@ -22932,7 +24213,7 @@ index bad86ed..c516b3b 100644
  import me.rerere.hugeicons.stroke.ServerStack01
  import me.rerere.hugeicons.stroke.Settings03
  import me.rerere.hugeicons.stroke.Share04
-@@ -195,6 +198,20 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
+@@ -195,6 +198,26 @@ fun SettingPage(vm: SettingVM = koinViewModel()) {
                          supportingContent = { Text(stringResource(R.string.setting_page_assistant_desc)) },
                          headlineContent = { Text(stringResource(R.string.setting_page_assistant)) },
                      )
@@ -22943,6 +24224,12 @@ index bad86ed..c516b3b 100644
 +                        leadingContent = { Icon(me.rerere.rikkahub.ui.components.ui.icons.HeartIcon, null, modifier = Modifier.size(24.dp)) },
 +                        headlineContent = { Text("LOVE") },
 +                        supportingContent = { Text("纪念日 · 日记 · 朋友圈") },
++                    )
++                    item(
++                        onClick = { navController.navigate(Screen.SettingSystemTools) },
++                        leadingContent = { Icon(HugeIcons.Settings03, null) },
++                        headlineContent = { Text("系统工具") },
++                        supportingContent = { Text("Toast · 通知 · 闹钟 · 定时器 · 拍照 · 短信") },
 +                    )
 +                    item(
 +                        onClick = { navController.navigate(Screen.Prompts) },
@@ -28131,6 +29418,138 @@ index 0000000..8cff5d6
 +                                },
 +                        )
 +                    }
++                }
++            }
++        }
++    }
++}
+diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
+new file mode 100644
+index 0000000..c7259e7
+--- /dev/null
++++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
+@@ -0,0 +1,126 @@
++package me.rerere.rikkahub.ui.pages.setting
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.LargeFlexibleTopAppBar
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Scaffold
++import androidx.compose.material3.Switch
++import androidx.compose.material3.Text
++import androidx.compose.material3.TopAppBarDefaults
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.input.nestedscroll.nestedScroll
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import me.rerere.rikkahub.data.datastore.DisplaySetting
++import me.rerere.rikkahub.ui.components.nav.BackButton
++import me.rerere.rikkahub.ui.components.ui.CardGroup
++import me.rerere.rikkahub.ui.theme.CustomColors
++import me.rerere.rikkahub.utils.plus
++import org.koin.androidx.compose.koinViewModel
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++fun SettingSystemToolsPage(vm: SettingVM = koinViewModel()) {
++    val settings by vm.settings.collectAsStateWithLifecycle()
++    var displaySetting by remember(settings) { mutableStateOf(settings.displaySetting) }
++
++    fun updateDisplaySetting(setting: DisplaySetting) {
++        displaySetting = setting
++        vm.updateSettings(settings.copy(displaySetting = setting))
++    }
++
++    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
++
++    Scaffold(
++        topBar = {
++            LargeFlexibleTopAppBar(
++                title = { Text("系统工具") },
++                navigationIcon = { BackButton() },
++                scrollBehavior = scrollBehavior,
++                colors = CustomColors.topBarColors
++            )
++        },
++        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
++        containerColor = CustomColors.topBarColors.containerColor
++    ) { contentPadding ->
++        LazyColumn(
++            modifier = Modifier.fillMaxSize(),
++            contentPadding = contentPadding + PaddingValues(8.dp),
++            verticalArrangement = Arrangement.spacedBy(16.dp)
++        ) {
++            item {
++                CardGroup(modifier = Modifier.padding(horizontal = 8.dp)) {
++                    item(
++                        headlineContent = { Text("Toast 提示") },
++                        supportingContent = { Text("让 AI 在屏幕上弹一条一闪而过的小提示") },
++                        trailingContent = {
++                            Switch(
++                                checked = displaySetting.sysToolToast,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolToast = it)) }
++                            )
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("发送通知") },
++                        supportingContent = { Text("让 AI 主动发一条系统通知给你") },
++                        trailingContent = {
++                            Switch(
++                                checked = displaySetting.sysToolNotifPost,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolNotifPost = it)) }
++                            )
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("闹钟") },
++                        supportingContent = { Text("让 AI 用系统时钟给你设闹钟") },
++                        trailingContent = {
++                            Switch(
++                                checked = displaySetting.sysToolAlarm,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolAlarm = it)) }
++                            )
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("定时器") },
++                        supportingContent = { Text("让 AI 用系统时钟给你设定时器") },
++                        trailingContent = {
++                            Switch(
++                                checked = displaySetting.sysToolTimer,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolTimer = it)) }
++                            )
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("拍照") },
++                        supportingContent = { Text("允许 AI 在后台拍一张照片看是什么（物体/场景/文字）") },
++                        trailingContent = {
++                            Switch(
++                                checked = displaySetting.sysToolCamera,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolCamera = it)) }
++                            )
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("读取短信") },
++                        supportingContent = { Text("让 AI 读设备短信收件箱（可按发件人、关键词、时间筛选）") },
++                        trailingContent = {
++                            Switch(
++                                checked = displaySetting.sysToolSms,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolSms = it)) }
++                            )
++                        }
++                    )
 +                }
 +            }
 +        }
