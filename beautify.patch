@@ -1759,7 +1759,7 @@ index 493fb16..80fae6e 100644
                  if (assistant.enableMemory) {
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AlarmTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AlarmTool.kt
 new file mode 100644
-index 0000000..6ce5bd6
+index 0000000..0a22902
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AlarmTool.kt
 @@ -0,0 +1,206 @@
@@ -1786,7 +1786,7 @@ index 0000000..6ce5bd6
 +fun createAlarmTool(context: Context): Tool = Tool(
 +    name = "set_alarm",
 +    description = "Set an alarm on the user's device through the system clock app.",
-+    needsApproval = true,
++    needsApproval = { true },
 +    parameters = {
 +        InputSchema.Obj(
 +            properties = buildJsonObject {
@@ -1879,7 +1879,7 @@ index 0000000..6ce5bd6
 +fun createTimerTool(context: Context): Tool = Tool(
 +    name = "set_timer",
 +    description = "Set a countdown timer on the user's device through the system clock app. Useful for reminders like 'remind me in 10 minutes' or 'set a 5-minute timer'.",
-+    needsApproval = true,
++    needsApproval = { true },
 +    parameters = {
 +        InputSchema.Obj(
 +            properties = buildJsonObject {
@@ -1971,7 +1971,7 @@ index 0000000..6ce5bd6
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CameraTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CameraTool.kt
 new file mode 100644
-index 0000000..14bfbdb
+index 0000000..d8fab23
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/CameraTool.kt
 @@ -0,0 +1,120 @@
@@ -2004,7 +2004,7 @@ index 0000000..14bfbdb
 +    return Tool(
 +        name = "camera_capture",
 +        description = "Take a photo with the device camera and return the image for visual analysis. The AI can then describe what it sees, identify objects, scenes, people, text, and more. Use this to understand the visual environment around the user.",
-+        needsApproval = true,
++        needsApproval = { true },
 +        parameters = {
 +            InputSchema.Obj(
 +                properties = buildJsonObject {
@@ -2597,7 +2597,7 @@ index 0000000..7937377
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NotificationPostTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NotificationPostTool.kt
 new file mode 100644
-index 0000000..9f00c6f
+index 0000000..02a464a
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/NotificationPostTool.kt
 @@ -0,0 +1,134 @@
@@ -2631,7 +2631,7 @@ index 0000000..9f00c6f
 +fun createNotificationPostTool(context: Context): Tool = Tool(
 +    name = "post_notification",
 +    description = "Post a system notification to the user. Requires notification permission.",
-+    needsApproval = true,
++    needsApproval = { true },
 +    parameters = {
 +        InputSchema.Obj(
 +            properties = buildJsonObject {
@@ -2913,7 +2913,7 @@ index 0000000..547a92a
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/SmsTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/SmsTool.kt
 new file mode 100644
-index 0000000..7859263
+index 0000000..6c0b37a
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/SmsTool.kt
 @@ -0,0 +1,154 @@
@@ -2945,7 +2945,7 @@ index 0000000..7859263
 +
 +fun createSmsTool(context: Context): Tool = Tool(
 +    name = "read_sms",
-+    needsApproval = true,
++    needsApproval = { true },
 +    description = "Read SMS messages from the device inbox. " +
 +        "Can filter by sender, keyword, and time range. " +
 +        "Returns sender, content, timestamp, and read status. " +
@@ -29425,14 +29425,15 @@ index 0000000..8cff5d6
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
 new file mode 100644
-index 0000000..c7259e7
+index 0000000..91dfcc5
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,127 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
 +import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.layout.fillMaxSize
 +import androidx.compose.foundation.lazy.LazyColumn
 +import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30173,6 +30174,32 @@ index 0000000..668b31f
 +        incoming.value = 0L
 +    }
 +}
+diff --git a/app/src/main/java/me/rerere/rikkahub/utils/ImageUtils.kt b/app/src/main/java/me/rerere/rikkahub/utils/ImageUtils.kt
+index a9c3a00..d2e5471 100644
+--- a/app/src/main/java/me/rerere/rikkahub/utils/ImageUtils.kt
++++ b/app/src/main/java/me/rerere/rikkahub/utils/ImageUtils.kt
+@@ -315,6 +315,21 @@ object ImageUtils {
+         return Result.success(regex.find(value)?.groupValues?.get(1) ?: error("No character data found"))
+     }
+ 
++
++    fun compressBitmapForAI(bitmap: Bitmap, maxSize: Int = 2048, quality: Int = 85): ByteArray {
++        val width = bitmap.width
++        val height = bitmap.height
++        val maxDimension = maxOf(width, height)
++        val scale = if (maxDimension > maxSize) maxSize.toFloat() / maxDimension else 1.0f
++        val scaledBitmap = if (scale < 1.0f) {
++            Bitmap.createScaledBitmap(bitmap, (width * scale).toInt(), (height * scale).toInt(), true)
++        } else bitmap
++        val outputStream = java.io.ByteArrayOutputStream()
++        scaledBitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)
++        if (scaledBitmap != bitmap && !scaledBitmap.isRecycled) scaledBitmap.recycle()
++        return outputStream.toByteArray()
++    }
++
+     data class ImageInfo(
+         val width: Int,
+         val height: Int,
 diff --git a/app/src/main/java/me/rerere/rikkahub/utils/NotificationUtil.kt b/app/src/main/java/me/rerere/rikkahub/utils/NotificationUtil.kt
 index db853a1..eeb0f48 100644
 --- a/app/src/main/java/me/rerere/rikkahub/utils/NotificationUtil.kt
