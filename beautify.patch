@@ -3611,7 +3611,7 @@ index 0000000..eebb6a4
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/TaskTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/TaskTool.kt
 new file mode 100644
-index 0000000..741898f
+index 0000000..c2f613c
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/TaskTool.kt
 @@ -0,0 +1,198 @@
@@ -3697,7 +3697,7 @@ index 0000000..741898f
 +                ))
 +            }
 +            try {
-+                me.rerere.rikkahub.data.service.TaskOverlayService.show(context)
++                me.rerere.rikkahub.service.TaskOverlayService.show(context)
 +            } catch (e: Exception) {
 +                android.util.Log.w("TaskTool", "启动任务弹窗失败", e)
 +            }
