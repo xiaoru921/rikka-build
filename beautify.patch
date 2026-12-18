@@ -32,7 +32,7 @@ index 25c4d85..e9da368 100644
      implementation(libs.jmdns)
  
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index 449f263..5e24a9b 100644
+index 449f263..8fc28e0 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -3,7 +3,11 @@
@@ -111,13 +111,14 @@ index 449f263..5e24a9b 100644
      <service
        android:name=".service.WebServerService"
        android:exported="false"
-@@ -131,6 +167,31 @@
+@@ -131,6 +167,32 @@
          android:value="local web server for LLM chat UI" />
      </service>
  
 +    <service
 +      android:name=".service.TaskOverlayService"
-+      android:exported="false" />
++      android:exported="false"
++      android:foregroundServiceType="specialUse" />
 +
 +    <service
 +      android:name=".service.MeteorAccessibilityService"
@@ -143,7 +144,7 @@ index 449f263..5e24a9b 100644
      <provider
        android:name="androidx.core.content.FileProvider"
        android:authorities="${applicationId}.fileprovider"
-@@ -160,6 +221,14 @@
+@@ -160,6 +222,14 @@
          android:value="androidx.startup"
          tools:node="remove" />
      </provider>
@@ -20432,7 +20433,7 @@ index 6f7f137..0cc70a0 100644
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
-index 5460f45..ce9e6a1 100644
+index 5460f45..d4e702c 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/chat/ChatPage.kt
 @@ -2,9 +2,11 @@ package me.rerere.rikkahub.ui.pages.chat
@@ -20585,7 +20586,7 @@ index 5460f45..ce9e6a1 100644
      onStartVoiceMode: () -> Unit,
      inputState: ChatInputState,
      loadingJob: Job?,
-@@ -278,13 +317,40 @@ private fun ChatPageContent(
+@@ -278,13 +317,23 @@ private fun ChatPageContent(
      onDismissError: (Uuid) -> Unit,
      onClearAllErrors: () -> Unit,
  ) {
@@ -20603,23 +20604,6 @@ index 5460f45..ce9e6a1 100644
      val workspaceRepository: WorkspaceRepository = koinInject()
      var previewMode by rememberSaveable { mutableStateOf(false) }
 -    val hazeState = rememberHazeState()
-+    var showUnlockRequest by remember { mutableStateOf(false) }
-+    if (showUnlockRequest) {
-+        androidx.compose.material3.AlertDialog(
-+            onDismissRequest = { showUnlockRequest = false },
-+            title = { Text("对话被锁住了") },
-+            text = { Text(me.rerere.rikkahub.data.repository.LockChatStore.messageOf(conversation.id.toString()).ifBlank { "现在还不能发消息。要申请解锁吗？" }) },
-+            confirmButton = {
-+                androidx.compose.material3.TextButton(onClick = {
-+                    showUnlockRequest = false
-+                    vm.handleMessageSend(listOf(me.rerere.ai.ui.UIMessagePart.Text("（申请解锁）")))
-+                }) { Text("申请解锁") }
-+            },
-+            dismissButton = {
-+                androidx.compose.material3.TextButton(onClick = { showUnlockRequest = false }) { Text("算了") }
-+            }
-+        )
-+    }
      val assistant = setting.getCurrentAssistant()
      var showFilesSheet by remember { mutableStateOf(false) }
 +    // 装扮选择条：+ 面板先关掉自己，再让会话页弹这个（避免 sheet 嵌套）
@@ -20627,7 +20611,7 @@ index 5460f45..ce9e6a1 100644
      val attachmentPickerActions = rememberChatAttachmentPickerActions(
          inputState = inputState,
          setting = setting,
-@@ -307,218 +373,276 @@ private fun ChatPageContent(
+@@ -307,218 +356,283 @@ private fun ChatPageContent(
  
      TTSAutoPlay(vm = vm, setting = setting, conversation = conversation)
  
@@ -20785,7 +20769,14 @@ index 5460f45..ce9e6a1 100644
 +                        onSendClick = {
 +                            val lockUntil = me.rerere.rikkahub.data.repository.LockChatStore.untilOf(conversation.id.toString())
 +                            if (lockUntil > System.currentTimeMillis()) {
-+                                showUnlockRequest = true
++                                val left = ((lockUntil - System.currentTimeMillis()) / 60000L).coerceAtLeast(1)
++                                val untilText = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
++                                    .format(java.util.Date(lockUntil))
++                                val msg = me.rerere.rikkahub.data.repository.LockChatStore.messageOf(conversation.id.toString())
++                                toaster.show(
++                                    (if (msg.isNotBlank()) msg + " · " else "") + "已锁住，到 $untilText 解开（还有 $left 分钟）",
++                                    type = ToastType.Error
++                                )
 +                                return@ChatInput
 +                            }
 +                            if (currentChatModel == null) {
@@ -20969,15 +20960,15 @@ index 5460f45..ce9e6a1 100644
 +                    },
 +                    onClearTranslation = { message ->
 +                        vm.clearTranslationField(message.id)
-                     },
--                    onMoreClick = {
--                        showFilesSheet = true
++                    },
 +                    onJumpToMessage = { index ->
 +                        previewMode = false
 +                        scope.launch {
 +                            chatListState.requestScrollToItem(index)
 +                        }
-+                    },
+                     },
+-                    onMoreClick = {
+-                        showFilesSheet = true
 +                    onToolApproval = { toolCallId, approved, reason ->
 +                        vm.handleToolApproval(toolCallId, approved, reason)
 +                    },
@@ -21087,7 +21078,7 @@ index 5460f45..ce9e6a1 100644
              )
          }
  
-@@ -531,10 +655,14 @@ private fun ChatPageContent(
+@@ -531,10 +645,14 @@ private fun ChatPageContent(
                  vm = vm,
                  attachmentPickerActions = attachmentPickerActions,
                  onStartVoiceMode = onStartVoiceMode,
@@ -21103,7 +21094,7 @@ index 5460f45..ce9e6a1 100644
  }
  
  @Composable
-@@ -546,6 +674,9 @@ private fun ChatFilesPickerSheet(
+@@ -546,6 +664,9 @@ private fun ChatFilesPickerSheet(
      vm: ChatVM,
      attachmentPickerActions: ChatAttachmentPickerActions,
      onStartVoiceMode: () -> Unit,
@@ -21113,7 +21104,7 @@ index 5460f45..ce9e6a1 100644
      onDismiss: () -> Unit,
  ) {
      val voiceState by vm.voiceSession.state.collectAsStateWithLifecycle()
-@@ -593,6 +724,8 @@ private fun ChatFilesPickerSheet(
+@@ -593,6 +714,8 @@ private fun ChatFilesPickerSheet(
                  vm.updateConversation(it)
                  vm.saveConversationAsync()
              },
@@ -21122,7 +21113,7 @@ index 5460f45..ce9e6a1 100644
              showInjectionSheet = showInjectionSheet,
              onShowInjectionSheetChange = { showInjectionSheet = it },
              showCompressDialog = showCompressDialog,
-@@ -622,6 +755,7 @@ private fun ChatFilesPickerSheet(
+@@ -622,6 +745,7 @@ private fun ChatFilesPickerSheet(
  private fun TopBar(
      settings: Settings,
      conversation: Conversation,
@@ -21130,7 +21121,7 @@ index 5460f45..ce9e6a1 100644
      drawerState: DrawerState,
      bigScreen: Boolean,
      previewMode: Boolean,
-@@ -636,6 +770,16 @@ private fun TopBar(
+@@ -636,6 +760,16 @@ private fun TopBar(
      }
  
      TopAppBar(
@@ -21147,7 +21138,7 @@ index 5460f45..ce9e6a1 100644
          colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
          navigationIcon = {
              if (!bigScreen) {
-@@ -660,6 +804,8 @@ private fun TopBar(
+@@ -660,6 +794,8 @@ private fun TopBar(
                  },
                  color = Color.Transparent,
              ) {
@@ -21156,7 +21147,7 @@ index 5460f45..ce9e6a1 100644
                  Column {
                      val assistant = settings.getCurrentAssistant()
                      val model = settings.getCurrentChatModel()
-@@ -667,7 +813,7 @@ private fun TopBar(
+@@ -667,7 +803,7 @@ private fun TopBar(
                      Text(
                          text = conversation.title.ifBlank { stringResource(R.string.chat_page_new_chat) },
                          maxLines = 1,
@@ -21165,7 +21156,7 @@ index 5460f45..ce9e6a1 100644
                          overflow = TextOverflow.Ellipsis,
                      )
                      if (model != null && provider != null) {
-@@ -676,9 +822,7 @@ private fun TopBar(
+@@ -676,9 +812,7 @@ private fun TopBar(
                              overflow = TextOverflow.Ellipsis,
                              maxLines = 1,
                              color = LocalContentColor.current.copy(0.65f),
