@@ -4065,7 +4065,7 @@ index bc4a859..4d25254 100644
      }
  
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..8d87148 100644
+index 22abacc..77cdf22 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -72,6 +72,7 @@ import me.rerere.rikkahub.data.model.AssistantAffectScope
@@ -4155,10 +4155,17 @@ index 22abacc..8d87148 100644
                      }
                  },
                  assistant = assistant,
-@@ -712,6 +729,10 @@ class ChatService(
+@@ -712,6 +729,17 @@ class ChatService(
          }.onFailure {
              // 兜底取消 Live Update 通知（生成开始前失败时 onCompletion 不会执行）
              appEventBus.tryEmit(AppEvent.ChatGenerationEnded(conversationId, senderName, null))
++            // 回滚之前先看：这一轮到底吐没吐字
++            val hadTextNow = runCatching {
++                getConversationFlow(conversationId).value.messageNodes
++                    .lastOrNull { it.currentMessage.role == MessageRole.ASSISTANT }
++                    ?.currentMessage?.parts
++                    ?.any { it is me.rerere.ai.ui.UIMessagePart.Text && it.text.isNotBlank() } == true
++            }.getOrDefault(false)
 +            // 不管是不是取消，都先把「重新生成」前的旧对话放回去
 +            regenRollback.remove(conversationId)?.let { old ->
 +                runCatching { saveConversation(conversationId, old) }
@@ -4166,18 +4173,18 @@ index 22abacc..8d87148 100644
              if (it is CancellationException) throw it
              sessionManager.get(conversationId)?.messageQueue?.pause()
  
-@@ -719,7 +740,10 @@ class ChatService(
+@@ -719,7 +747,10 @@ class ChatService(
              addError(it, conversationId, title = context.getString(R.string.error_title_generation))
              Logging.log(TAG, "handleMessageComplete: $it")
              Logging.log(TAG, it.stackTraceToString())
-+            maybeAutoRetry(conversationId)
++            maybeAutoRetry(conversationId, hadTextNow)
          }.onSuccess {
 +            autoRetryCount.remove(conversationId)
 +            regenRollback.remove(conversationId)
              val finalConversation = getConversationFlow(conversationId).value
  
              sessionManager.launchWithSession(conversationId) {
-@@ -731,6 +755,38 @@ class ChatService(
+@@ -731,6 +762,35 @@ class ChatService(
          }
      }
  
@@ -4188,13 +4195,10 @@ index 22abacc..8d87148 100644
 +    private val regenRollback = java.util.concurrent.ConcurrentHashMap<Uuid, me.rerere.rikkahub.data.model.Conversation>()
 +
 +    /** 生成失败 → 若开了「报错自动重试」，等 5 秒自动再来；最多 100 次 */
-+    private fun maybeAutoRetry(conversationId: Uuid) {
++    private fun maybeAutoRetry(conversationId: Uuid, hadText: Boolean = false) {
 +        val ds = settingsStore.settingsFlow.value.displaySetting
 +        if (!ds.autoRetryOnError) return
-+        // 已经吐字了就不重试（哪怕最后报错）
-+        val convNow = runCatching { getConversationFlow(conversationId).value }.getOrNull()
-+        val lastAssistantNow = convNow?.messageNodes?.lastOrNull { it.currentMessage.role == MessageRole.ASSISTANT }?.currentMessage
-+        if (lastAssistantNow?.parts?.any { it is me.rerere.ai.ui.UIMessagePart.Text && it.text.isNotBlank() } == true) {
++        if (hadText) {
 +            autoRetryCount.remove(conversationId)
 +            return
 +        }
@@ -4216,7 +4220,7 @@ index 22abacc..8d87148 100644
      // ---- 检查无效消息 ----
  
      private fun checkInvalidMessages(conversationId: Uuid) {
-@@ -933,8 +989,17 @@ class ChatService(
+@@ -933,8 +993,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -4235,7 +4239,7 @@ index 22abacc..8d87148 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +1026,7 @@ class ChatService(
+@@ -961,7 +1030,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -4244,7 +4248,7 @@ index 22abacc..8d87148 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1051,38 @@ class ChatService(
+@@ -986,15 +1055,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -4288,7 +4292,7 @@ index 22abacc..8d87148 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1284,7 @@ class ChatService(
+@@ -1196,7 +1288,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -4297,7 +4301,7 @@ index 22abacc..8d87148 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1295,11 @@ class ChatService(
+@@ -1207,7 +1299,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -6968,7 +6972,7 @@ index 0000000..563519c
 +    return bitmap
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
-index a18dd69..5191ce9 100644
+index a18dd69..d377603 100644
 --- a/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/components/message/ChatMessage.kt
 @@ -10,9 +10,11 @@ import androidx.compose.animation.slideOutVertically
@@ -7146,12 +7150,13 @@ index a18dd69..5191ce9 100644
 +        horizontalAlignment = Alignment.Start,
          verticalArrangement = Arrangement.spacedBy(4.dp)
      ) {
-         if (!message.parts.isEmptyUIMessage()) {
+-        if (!message.parts.isEmptyUIMessage()) {
 -            Row(
 -                modifier = Modifier
 -                    .fillMaxWidth(),
 -                verticalAlignment = Alignment.CenterVertically,
 -                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
++        if (!message.parts.isEmptyUIMessage() || message.role == MessageRole.ASSISTANT) {
 +            Column(
 +                modifier = Modifier.fillMaxWidth(),
 +                // 命令框模式：两条都靠左。
