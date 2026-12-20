@@ -5130,7 +5130,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..3a4fdc9 100644
+index 205e822..7187791 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -5149,18 +5149,19 @@ index 205e822..3a4fdc9 100644
  import me.rerere.rikkahub.data.model.Avatar
  import me.rerere.rikkahub.data.model.InjectionPosition
  import me.rerere.rikkahub.data.model.Lorebook
-@@ -82,7 +84,10 @@ class SettingsStore(
+@@ -82,7 +84,11 @@ class SettingsStore(
          val THEME_ID = stringPreferencesKey("theme_id")
          val CUSTOM_THEMES = stringPreferencesKey("custom_themes")
          val DISPLAY_SETTING = stringPreferencesKey("display_setting")
 +        val TASK_SETTING = stringPreferencesKey("task_setting")
 +        val DREAM_SETTING = stringPreferencesKey("dream_setting")
++        val SLEEP_STATE = stringPreferencesKey("sleep_state")
          val NETWORK_SETTING = stringPreferencesKey("network_setting")
 +        val GLOBAL_REGEXES = stringPreferencesKey("global_regexes")
          val DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
  
          // 模型选择
-@@ -144,6 +149,11 @@ class SettingsStore(
+@@ -144,6 +150,11 @@ class SettingsStore(
          val MODE_INJECTIONS = stringPreferencesKey("mode_injections")
          val LOREBOOKS = stringPreferencesKey("lorebooks")
          val QUICK_MESSAGES = stringPreferencesKey("quick_messages")
@@ -5172,18 +5173,19 @@ index 205e822..3a4fdc9 100644
  
          // 备份提醒
          val BACKUP_REMINDER_CONFIG = stringPreferencesKey("backup_reminder_config")
-@@ -167,7 +177,10 @@ class SettingsStore(
+@@ -167,7 +178,11 @@ class SettingsStore(
                  preferences[CUSTOM_THEMES] = JsonInstant.encodeToString(settings.customThemes)
                  preferences[DEVELOPER_MODE] = settings.developerMode
                  preferences[DISPLAY_SETTING] = JsonInstant.encodeToString(settings.displaySetting)
 +                preferences[TASK_SETTING] = JsonInstant.encodeToString(settings.taskSetting)
 +                preferences[DREAM_SETTING] = JsonInstant.encodeToString(settings.dreamSetting)
++                preferences[SLEEP_STATE] = JsonInstant.encodeToString(settings.sleepState)
                  preferences[NETWORK_SETTING] = JsonInstant.encodeToString(settings.networkSetting)
 +                preferences[GLOBAL_REGEXES] = JsonInstant.encodeToString(settings.globalRegexes)
  
                  preferences[FAVORITE_MODELS] = JsonInstant.encodeToString(settings.favoriteModels)
                  preferences[SELECT_MODEL] = settings.chatModelId.toString()
-@@ -210,6 +223,9 @@ class SettingsStore(
+@@ -210,6 +225,9 @@ class SettingsStore(
                  preferences[MODE_INJECTIONS] = JsonInstant.encodeToString(settings.modeInjections)
                  preferences[LOREBOOKS] = JsonInstant.encodeToString(settings.lorebooks)
                  preferences[QUICK_MESSAGES] = JsonInstant.encodeToString(settings.quickMessages)
@@ -5193,7 +5195,7 @@ index 205e822..3a4fdc9 100644
                  preferences[WEB_SERVER_ENABLED] = settings.webServerEnabled
                  preferences[WEB_SERVER_PORT] = settings.webServerPort
                  preferences[WEB_SERVER_JWT_ENABLED] = settings.webServerJwtEnabled
-@@ -268,7 +284,18 @@ class SettingsStore(
+@@ -268,7 +286,21 @@ class SettingsStore(
                      JsonInstant.decodeFromString(it)
                  } ?: emptyList(),
                  developerMode = preferences[DEVELOPER_MODE] == true,
@@ -5207,13 +5209,16 @@ index 205e822..3a4fdc9 100644
 +                dreamSetting = preferences[DREAM_SETTING]?.let {
 +                    JsonInstant.decodeFromString<me.rerere.rikkahub.data.dream.DreamSetting>(it)
 +                } ?: me.rerere.rikkahub.data.dream.DreamSetting(),
++                sleepState = preferences[SLEEP_STATE]?.let {
++                    JsonInstant.decodeFromString<me.rerere.rikkahub.data.dream.SleepState>(it)
++                } ?: me.rerere.rikkahub.data.dream.SleepState(),
 +                globalRegexes = preferences[GLOBAL_REGEXES]?.let {
 +                    JsonInstant.decodeFromString<List<RegexScript>>(it)
 +                } ?: emptyList(),
                  networkSetting = JsonInstant.decodeFromString(preferences[NETWORK_SETTING] ?: "{}"),
                  searchServices = preferences[SEARCH_SERVICES]?.let {
                      JsonInstant.decodeFromString(it)
-@@ -305,6 +332,15 @@ class SettingsStore(
+@@ -305,6 +337,15 @@ class SettingsStore(
                  quickMessages = preferences[QUICK_MESSAGES]?.let {
                      JsonInstant.decodeFromString(it)
                  } ?: emptyList(),
@@ -5229,7 +5234,7 @@ index 205e822..3a4fdc9 100644
                  webServerEnabled = preferences[WEB_SERVER_ENABLED] == true,
                  webServerPort = preferences[WEB_SERVER_PORT] ?: 8080,
                  webServerJwtEnabled = preferences[WEB_SERVER_JWT_ENABLED] == true,
-@@ -334,12 +370,8 @@ class SettingsStore(
+@@ -334,12 +375,8 @@ class SettingsStore(
                      )
                  } else provider
              }.toMutableList()
@@ -5244,7 +5249,7 @@ index 205e822..3a4fdc9 100644
              val ttsProviders = it.ttsProviders.ifEmpty { DEFAULT_TTS_PROVIDERS }.toMutableList()
              DEFAULT_TTS_PROVIDERS.forEach { defaultTTSProvider ->
                  if (ttsProviders.none { provider -> provider.id == defaultTTSProvider.id }) {
-@@ -406,6 +438,7 @@ class SettingsStore(
+@@ -406,6 +443,7 @@ class SettingsStore(
                  modeInjections = settings.modeInjections.distinctBy { it.id },
                  lorebooks = settings.lorebooks.distinctBy { it.id },
                  quickMessages = settings.quickMessages.distinctBy { it.id },
@@ -5252,12 +5257,13 @@ index 205e822..3a4fdc9 100644
              )
          }
          .onEach {
-@@ -524,6 +557,18 @@ data class Settings(
+@@ -524,6 +562,19 @@ data class Settings(
      val customThemes: List<CustomTheme> = emptyList(),
      val developerMode: Boolean = false,
      val displaySetting: DisplaySetting = DisplaySetting(),
 +    val taskSetting: TaskSetting = TaskSetting(),
 +    val dreamSetting: me.rerere.rikkahub.data.dream.DreamSetting = me.rerere.rikkahub.data.dream.DreamSetting(),
++    val sleepState: me.rerere.rikkahub.data.dream.SleepState = me.rerere.rikkahub.data.dream.SleepState(),
 +    // 全局正则：跟助手无关的一套脚本，所有会话共用（酒馆语义，见 data/st/regex）
 +    val globalRegexes: List<RegexScript> = emptyList(),
 +    // 已废弃：记忆库现在存在 MemoryStore（独立文件），这里留着只是为了不破坏旧存档
@@ -5271,7 +5277,7 @@ index 205e822..3a4fdc9 100644
      val networkSetting: NetworkSetting = NetworkSetting(),
      val favoriteModels: List<Uuid> = emptyList(),
      val chatModelId: Uuid = Uuid.random(),
-@@ -558,6 +603,11 @@ data class Settings(
+@@ -558,6 +609,11 @@ data class Settings(
      val modeInjections: List<PromptInjection.ModeInjection> = DEFAULT_MODE_INJECTIONS,
      val lorebooks: List<Lorebook> = emptyList(),
      val quickMessages: List<QuickMessage> = emptyList(),
@@ -5283,7 +5289,7 @@ index 205e822..3a4fdc9 100644
      val webServerEnabled: Boolean = false,
      val webServerPort: Int = 8080,
      val webServerJwtEnabled: Boolean = false,
-@@ -582,6 +632,76 @@ data class NetworkSetting(
+@@ -582,6 +638,76 @@ data class NetworkSetting(
      val enableAutoRetry: Boolean = true,
  )
  
@@ -5360,7 +5366,7 @@ index 205e822..3a4fdc9 100644
  @Serializable
  enum class ChatFontFamily {
      @SerialName("default")
-@@ -595,6 +715,16 @@ enum class ChatFontFamily {
+@@ -595,6 +721,16 @@ enum class ChatFontFamily {
      CUSTOM,
  }
  
@@ -5377,7 +5383,7 @@ index 205e822..3a4fdc9 100644
  @Serializable
  enum class BackgroundEffectType {
      @SerialName("blur")
-@@ -604,17 +734,114 @@ enum class BackgroundEffectType {
+@@ -604,17 +740,114 @@ enum class BackgroundEffectType {
      GLASS,
  }
  
@@ -5493,7 +5499,7 @@ index 205e822..3a4fdc9 100644
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -635,6 +862,26 @@ data class DisplaySetting(
+@@ -635,6 +868,26 @@ data class DisplaySetting(
      val pasteLongTextAsFile: Boolean = false,
      val pasteLongTextThreshold: Int = 1000,
      val sendOnEnter: Boolean = false,
@@ -5520,7 +5526,7 @@ index 205e822..3a4fdc9 100644
      val enableAutoScroll: Boolean = true,
      val enableLatexRendering: Boolean = true,
      val enableBlurEffect: Boolean = false,
-@@ -642,10 +889,291 @@ data class DisplaySetting(
+@@ -642,10 +895,291 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -6042,7 +6048,7 @@ index 0000000..7071dc5
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/dream/DreamEngine.kt b/app/src/main/java/me/rerere/rikkahub/data/dream/DreamEngine.kt
 new file mode 100644
-index 0000000..bba5053
+index 0000000..fbca620
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/dream/DreamEngine.kt
 @@ -0,0 +1,120 @@
@@ -6098,7 +6104,7 @@ index 0000000..bba5053
 +                messages = listOf(UIMessage.user(ASK_SLEEP_PROMPT)),
 +                params = TextGenerationParams(model = model, reasoningLevel = ReasoningLevel.OFF),
 +            )
-+            val answer = result.choices.firstOrNull()?.message?.toText()?.trim().orEmpty()
++            val answer = result.message.toText().trim()
 +            // 只认「睡」且没有「不睡」
 +            answer.contains("睡") && !answer.contains("不睡")
 +        }.getOrDefault(false)
@@ -6136,7 +6142,7 @@ index 0000000..bba5053
 +                messages = listOf(UIMessage.user(prompt)),
 +                params = TextGenerationParams(model = model, reasoningLevel = ReasoningLevel.OFF),
 +            )
-+            val raw = result.choices.firstOrNull()?.message?.toText()?.trim().orEmpty()
++            val raw = result.message.toText().trim()
 +            if (raw.isBlank()) {
 +                null
 +            } else {
