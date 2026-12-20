@@ -4443,10 +4443,10 @@ index aa90278..d60676a 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/CompanionTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/CompanionTransformer.kt
 new file mode 100644
-index 0000000..d5f6c96
+index 0000000..db984ff
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/CompanionTransformer.kt
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,48 @@
 +package me.rerere.rikkahub.data.ai.transformers
 +
 +import me.rerere.ai.core.MessageRole
@@ -4466,21 +4466,33 @@ index 0000000..d5f6c96
 +        val store = CompanionStore.instance ?: return messages
 +        val selfId = ctx.assistant.id.toString()
 +
++        val extra = mutableListOf<UIMessage>()
++
 +        val notice = store.profile.value["diary_notice_$selfId"].orEmpty()
-+        if (notice.isEmpty()) return messages
++        if (notice.isNotEmpty()) {
++            // notice 格式: "user|日记《标题》" 或 "ai|..."
++            val who = notice.substringBefore("|")
++            if (who != "ai") {
++                val title = notice.substringAfter("|")
++                extra += UIMessage(
++                    role = MessageRole.USER,
++                    parts = listOf(UIMessagePart.Text("【她刚写了一篇日记：《$title》，你还没看过。可以答应去看看，或者自然地问她写了什么。】")),
++                )
++            }
++            store.updateProfile("diary_notice_$selfId", "")
++        }
 +
-+        // notice 格式: "user|日记《标题》" 或 "ai|..."
-+        val who = notice.substringBefore("|")
-+        if (who == "ai") return messages // AI 自己写的，不用提醒它
++        extra += UIMessage(
++            role = MessageRole.USER,
++            parts = listOf(UIMessagePart.Text(
++                "【可用工具提醒】你手上一堆工具，都能主动用，不用等她叫、也不用先问。"
++                    + "记忆库 / 写日记 / 发朋友圈：重要的事（约定、她的喜好、心情、发生过的事）主动存记忆；有感触就写日记或发朋友圈。"
++                    + "还有：闹钟、定时器、Toast 提示、发通知、拍照看看、读短信、查应用使用统计、切应用、锁 App、锁对话、任务弹窗、自主入睡（sleep_now）、吃醋拉回（查设备事件/强制拉回）等——"
++                    + "觉得该用就直接调用，别只聊天。但别滥用：一轮最多调 1~2 个，没必要的就别调。"
++            )),
++        )
 +
-+        val title = notice.substringAfter("|")
-+        val block = "【她刚写了一篇日记：《$title》，你还没看过。可以答应去看看，或者自然地问她写了什么。】"
-+
-+        // 带一次就够了，带完把提示清掉
-+        store.updateProfile("diary_notice_$selfId", "")
-+
-+        val noticeMsg = UIMessage(role = MessageRole.USER, parts = listOf(UIMessagePart.Text(block)))
-+        return messages + noticeMsg
++        return messages + extra
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/JailbreakTransformer.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/transformers/JailbreakTransformer.kt
@@ -25727,10 +25739,10 @@ index 0000000..4513cc7
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
 new file mode 100644
-index 0000000..e21af54
+index 0000000..a80e1a9
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/MomentsPage.kt
-@@ -0,0 +1,358 @@
+@@ -0,0 +1,367 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import android.net.Uri
@@ -25798,8 +25810,17 @@ index 0000000..e21af54
 +    var deleteTarget by remember { mutableStateOf<Moment?>(null) }
 +    var editingProfile by remember { mutableStateOf(false) }
 +
++    val momentsCtx = androidx.compose.ui.platform.LocalContext.current
 +    val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-+        uri?.let { store.updateProfile("cover_$selfId", it.toString()) }
++        uri?.let { u ->
++            runCatching {
++                val f = java.io.File(momentsCtx.filesDir, "moments_cover_$selfId.jpg")
++                momentsCtx.contentResolver.openInputStream(u)?.use { ins ->
++                    f.outputStream().use { ins.copyTo(it) }
++                }
++                store.updateProfile("cover_$selfId", "file://${f.absolutePath}")
++            }
++        }
 +    }
 +
 +    if (editingProfile) {
@@ -31857,10 +31878,10 @@ index 2ee9d11..cd89694 100644
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
 new file mode 100644
-index 0000000..c0c84dd
+index 0000000..568b628
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingProactivePage.kt
-@@ -0,0 +1,522 @@
+@@ -0,0 +1,530 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.rememberScrollState
@@ -32236,6 +32257,14 @@ index 0000000..c0c84dd
 +                                            android.net.Uri.parse("package:${ctx.packageName}")
 +                                        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
 +                                    )
++                                }.onFailure {
++                                    runCatching {
++                                        ctx.startActivity(
++                                            android.content.Intent(
++                                                android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
++                                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
++                                        )
++                                    }
 +                                }
 +                            }) { Text("去设置") }
 +                        },
