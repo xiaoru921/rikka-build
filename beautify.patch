@@ -2699,7 +2699,7 @@ index 0000000..58256ec
 +    )
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
-index 8cbf970..719cd91 100644
+index 8cbf970..a551f46 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/ChatToolFactory.kt
 @@ -27,7 +27,9 @@ class InvalidMcpServerNamesException(val names: List<String>) :
@@ -2720,7 +2720,7 @@ index 8cbf970..719cd91 100644
      ): List<Tool> = buildList {
          if (assistant.enableMemory) {
              val memoryAssistantId = if (assistant.useGlobalMemory) {
-@@ -56,10 +59,52 @@ class ChatToolFactory(
+@@ -56,10 +59,53 @@ class ChatToolFactory(
                  )
              )
          }
@@ -2765,6 +2765,7 @@ index 8cbf970..719cd91 100644
 +            if (d.sysToolPullBack) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.PullBack)
 +            if (d.sysToolTask) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.Task)
 +            if (d.sysToolAppLock) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.AppLock)
++            if (d.sysToolSleepNow) add(me.rerere.rikkahub.data.ai.tools.local.LocalToolOption.SleepNow)
 +        }
 +        addAll(localTools.getTools(assistant.localTools + sysTools))
 +        if (settings.displaySetting.sysToolLockChat && conversationId != null) {
@@ -2774,7 +2775,7 @@ index 8cbf970..719cd91 100644
          if (assistant.enableRecentChatsReference) {
              addAll(createConversationTools(conversationRepository, assistant.id))
          }
-@@ -74,17 +119,16 @@ class ChatToolFactory(
+@@ -74,17 +120,16 @@ class ChatToolFactory(
          }
  
          val mcpTools = mcpManager.getAllAvailableTools()
@@ -4327,10 +4328,10 @@ index 0000000..0c9a44c
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
-index d56ae42..1858653 100644
+index d56ae42..3d43d99 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalToolOption.kt
-@@ -32,4 +32,56 @@ sealed class LocalToolOption {
+@@ -32,4 +32,60 @@ sealed class LocalToolOption {
      @Serializable
      @SerialName("calendar")
      data object Calendar : LocalToolOption()
@@ -4386,12 +4387,16 @@ index d56ae42..1858653 100644
 +    @Serializable
 +    @SerialName("app_lock")
 +    data object AppLock : LocalToolOption()
++
++    @Serializable
++    @SerialName("sleep_now")
++    data object SleepNow : LocalToolOption()
  }
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
-index aa90278..b2c0f63 100644
+index aa90278..d60676a 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/local/LocalTools.kt
-@@ -28,6 +28,23 @@ class LocalTools(
+@@ -28,6 +28,24 @@ class LocalTools(
  
      val calendarCreateTool by lazy { buildCalendarCreateTool(context) }
  
@@ -4411,11 +4416,12 @@ index aa90278..b2c0f63 100644
 +    val taskStatusTool by lazy { me.rerere.rikkahub.data.ai.tools.createTaskStatusTool() }
 +    val taskReviewTool by lazy { me.rerere.rikkahub.data.ai.tools.createTaskReviewTool() }
 +    val appLockTool by lazy { me.rerere.rikkahub.data.ai.tools.createAppLockTool(context) }
++    val sleepNowTool by lazy { me.rerere.rikkahub.data.ai.tools.createSleepNowTool(context) }
 +
      fun getTools(options: List<LocalToolOption>): List<Tool> {
          val tools = mutableListOf<Tool>()
          if (options.contains(LocalToolOption.JavascriptEngine)) {
-@@ -52,6 +69,18 @@ class LocalTools(
+@@ -52,6 +70,19 @@ class LocalTools(
              tools.add(calendarQueryTool)
              tools.add(calendarCreateTool)
          }
@@ -4431,6 +4437,7 @@ index aa90278..b2c0f63 100644
 +        if (options.contains(LocalToolOption.PullBack)) { tools.add(getDeviceEventsTool); tools.add(enablePullBackTool); tools.add(disablePullBackTool) }
 +        if (options.contains(LocalToolOption.Task)) { tools.add(taskTool); tools.add(taskStatusTool); tools.add(taskReviewTool) }
 +        if (options.contains(LocalToolOption.AppLock)) tools.add(appLockTool)
++        if (options.contains(LocalToolOption.SleepNow)) tools.add(sleepNowTool)
          return tools
      }
  }
@@ -5130,7 +5137,7 @@ index 0000000..95153bc
 +    }
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
-index 205e822..7187791 100644
+index 205e822..f66d920 100644
 --- a/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/data/datastore/PreferencesStore.kt
 @@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.onEach
@@ -5499,7 +5506,7 @@ index 205e822..7187791 100644
      val showTokenUsage: Boolean = true,
      val showThinkingContent: Boolean = true,
      val autoCloseThinking: Boolean = true,
-@@ -635,6 +868,26 @@ data class DisplaySetting(
+@@ -635,6 +868,27 @@ data class DisplaySetting(
      val pasteLongTextAsFile: Boolean = false,
      val pasteLongTextThreshold: Int = 1000,
      val sendOnEnter: Boolean = false,
@@ -5517,6 +5524,7 @@ index 205e822..7187791 100644
 +    val sysToolPullBack: Boolean = false,
 +    val sysToolTask: Boolean = false,
 +    val sysToolAppLock: Boolean = false,
++    val sysToolSleepNow: Boolean = false,
 +    /** 报错自动重试：生成失败（上游过载之类）就自动重新生成，直到成功 */
 +    val autoRetryOnError: Boolean = false,
 +    /** 自动重试最多几次 */
@@ -5526,7 +5534,7 @@ index 205e822..7187791 100644
      val enableAutoScroll: Boolean = true,
      val enableLatexRendering: Boolean = true,
      val enableBlurEffect: Boolean = false,
-@@ -642,10 +895,291 @@ data class DisplaySetting(
+@@ -642,10 +896,291 @@ data class DisplaySetting(
      val chatFontFamily: ChatFontFamily = ChatFontFamily.DEFAULT,
      val chatCustomFontPath: String = "",
      val chatCustomFontName: String = "",
@@ -10536,7 +10544,7 @@ index bc4a859..9f9df37 100644
              .setContentText(getString(R.string.notification_live_update_title))
              .setContentIntent(getConversationPendingIntent(conversationId))
 diff --git a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
-index 22abacc..5b0f654 100644
+index 22abacc..ebeaeec 100644
 --- a/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 +++ b/app/src/main/java/me/rerere/rikkahub/service/ChatService.kt
 @@ -49,6 +49,7 @@ import me.rerere.rikkahub.data.ai.tools.InvalidMcpServerNamesException
@@ -10570,7 +10578,7 @@ index 22abacc..5b0f654 100644
      )
  }
  
-@@ -336,6 +342,13 @@ class ChatService(
+@@ -336,6 +342,61 @@ class ChatService(
  
      fun sendMessage(conversationId: Uuid, content: List<UIMessagePart>, answer: Boolean = true) {
          if (content.isEmptyInputMessage()) return
@@ -10581,10 +10589,58 @@ index 22abacc..5b0f654 100644
 +                me.rerere.rikkahub.data.dream.DreamScheduler.scheduleSleepCheck(context, ds.sleepHour, ds.sleepMinute)
 +            }
 +        }
++        // 梦乡：睡着时不回复，除非被吵醒（紧急关键词或小概率）
++        val dreamState = settingsStore.settingsFlow.value
++        if (dreamState.dreamSetting.enabled && dreamState.sleepState.asleep) {
++            val messageText = content.filterIsInstance<UIMessagePart.Text>().joinToString("") { it.text }
++            val shouldWake = me.rerere.rikkahub.data.dream.DreamEngine(context)
++                .shouldWakeUp(messageText, dreamState.dreamSetting, dreamState.sleepState)
++            if (!shouldWake) {
++                appScope.launch {
++                    val latest = getConversationFlow(conversationId).value
++                    val withUser = latest.copy(
++                        messageNodes = latest.messageNodes + UIMessage(
++                            role = MessageRole.USER, parts = content,
++                        ).toMessageNode()
++                    )
++                    updateConversation(
++                        conversationId,
++                        withUser.copy(
++                            messageNodes = withUser.messageNodes + UIMessage(
++                                role = MessageRole.SYSTEM,
++                                parts = listOf(UIMessagePart.Text("他睡着了，你的话他醒来看。")),
++                            ).toMessageNode()
++                        )
++                    )
++                    settingsStore.update { st ->
++                        st.copy(sleepState = st.sleepState.copy(pendingMessages = st.sleepState.pendingMessages + messageText))
++                    }
++                }
++                return
++            }
++            // 被吵醒：标记清醒，把睡着时攒的话补进对话
++            appScope.launch {
++                val pending = dreamState.sleepState.pendingMessages
++                settingsStore.update { it.copy(sleepState = it.sleepState.copy(asleep = false, pendingMessages = emptyList())) }
++                if (pending.isNotEmpty()) {
++                    val latest = getConversationFlow(conversationId).value
++                    updateConversation(
++                        conversationId,
++                        latest.copy(
++                            messageNodes = latest.messageNodes + UIMessage(
++                                role = MessageRole.SYSTEM,
++                                parts = listOf(UIMessagePart.Text("【睡着你发来的话】\n" + pending.joinToString("\n"))),
++                            ).toMessageNode()
++                        )
++                    )
++                }
++            }
++        }
++
          val session = sessionManager.getOrCreate(conversationId)
          synchronized(session) {
              if (session.messageQueue.state.value.messages.isEmpty()) session.messageQueue.resume()
-@@ -344,6 +357,75 @@ class ChatService(
+@@ -344,6 +405,75 @@ class ChatService(
          }
      }
  
@@ -10660,7 +10716,7 @@ index 22abacc..5b0f654 100644
      /** Enqueue immediately; the result belongs to this item even after edits or later turns. */
      fun enqueueVoiceMessage(conversationId: Uuid, text: String): Deferred<String?> {
          val session = sessionManager.getOrCreate(conversationId)
-@@ -391,7 +473,7 @@ class ChatService(
+@@ -391,7 +521,7 @@ class ChatService(
                  val settings = settingsStore.settingsFlow.first()
                  val assistant = settings.getAssistantById(currentConversation.assistantId)
                      ?: settings.getCurrentAssistant()
@@ -10669,7 +10725,7 @@ index 22abacc..5b0f654 100644
  
                  // 添加消息到列表
                  val newConversation = currentConversation.copy(
-@@ -439,7 +521,11 @@ class ChatService(
+@@ -439,7 +569,11 @@ class ChatService(
          return job
      }
  
@@ -10682,7 +10738,7 @@ index 22abacc..5b0f654 100644
          return parts.map { part ->
              when (part) {
                  is UIMessagePart.Text -> {
-@@ -447,7 +533,8 @@ class ChatService(
+@@ -447,7 +581,8 @@ class ChatService(
                          text = part.text.replaceRegexes(
                              assistant = assistant,
                              scope = AssistantAffectScope.USER,
@@ -10692,7 +10748,7 @@ index 22abacc..5b0f654 100644
                          )
                      )
                  }
-@@ -488,6 +575,7 @@ class ChatService(
+@@ -488,6 +623,7 @@ class ChatService(
                      if (regenerateAssistantMsg) {
                          val node = conversation.getMessageNodeByMessage(message)
                          val nodeIndex = conversation.messageNodes.indexOf(node)
@@ -10700,7 +10756,7 @@ index 22abacc..5b0f654 100644
                          handleMessageComplete(conversationId, messageRange = 0..<nodeIndex)
                      } else {
                          saveConversation(conversationId, conversation)
-@@ -605,6 +693,8 @@ class ChatService(
+@@ -605,6 +741,8 @@ class ChatService(
          }
          val useExternalWebSearch = shouldUseExternalWebSearch(assistant, model)
  
@@ -10709,7 +10765,7 @@ index 22abacc..5b0f654 100644
          runCatching {
  
              // reset suggestions
-@@ -631,6 +721,7 @@ class ChatService(
+@@ -631,6 +769,7 @@ class ChatService(
                      assistant = assistant,
                      model = model,
                      workspaceCwd = conversation.workspaceCwd,
@@ -10717,7 +10773,7 @@ index 22abacc..5b0f654 100644
                  )
              } catch (error: InvalidMcpServerNamesException) {
                  sessionManager.get(conversationId)?.messageQueue?.pause()
-@@ -652,11 +743,19 @@ class ChatService(
+@@ -652,11 +791,19 @@ class ChatService(
                  settings = settings,
                  model = model,
                  processingStatus = session.processingStatus,
@@ -10741,7 +10797,7 @@ index 22abacc..5b0f654 100644
                      }
                  },
                  assistant = assistant,
-@@ -698,6 +797,9 @@ class ChatService(
+@@ -698,6 +845,9 @@ class ChatService(
                          val updatedConversation = getConversationFlow(conversationId).value
                              .updateCurrentMessages(chunk.messages)
                          updateConversation(conversationId, updatedConversation)
@@ -10751,7 +10807,7 @@ index 22abacc..5b0f654 100644
  
                          // 通知等边缘副作用由 ChatNotificationManager 消费；
                          // tryEmit 不挂起，事件丢失只影响单次通知更新，不能反压生成链
-@@ -712,6 +814,10 @@ class ChatService(
+@@ -712,6 +862,10 @@ class ChatService(
          }.onFailure {
              // 兜底取消 Live Update 通知（生成开始前失败时 onCompletion 不会执行）
              appEventBus.tryEmit(AppEvent.ChatGenerationEnded(conversationId, senderName, null))
@@ -10762,7 +10818,7 @@ index 22abacc..5b0f654 100644
              if (it is CancellationException) throw it
              sessionManager.get(conversationId)?.messageQueue?.pause()
  
-@@ -719,7 +825,10 @@ class ChatService(
+@@ -719,7 +873,10 @@ class ChatService(
              addError(it, conversationId, title = context.getString(R.string.error_title_generation))
              Logging.log(TAG, "handleMessageComplete: $it")
              Logging.log(TAG, it.stackTraceToString())
@@ -10773,7 +10829,7 @@ index 22abacc..5b0f654 100644
              val finalConversation = getConversationFlow(conversationId).value
  
              sessionManager.launchWithSession(conversationId) {
-@@ -731,6 +840,34 @@ class ChatService(
+@@ -731,6 +888,34 @@ class ChatService(
          }
      }
  
@@ -10808,7 +10864,7 @@ index 22abacc..5b0f654 100644
      // ---- 检查无效消息 ----
  
      private fun checkInvalidMessages(conversationId: Uuid) {
-@@ -933,8 +1070,17 @@ class ChatService(
+@@ -933,8 +1118,17 @@ class ChatService(
  
          val providerHandler = providerManager.getProviderByType(provider)
  
@@ -10827,7 +10883,7 @@ index 22abacc..5b0f654 100644
  
          // Split messages into those to compress and those to keep
          val messagesToCompress: List<UIMessage>
-@@ -961,7 +1107,7 @@ class ChatService(
+@@ -961,7 +1155,7 @@ class ChatService(
  
          suspend fun compressMessages(messages: List<UIMessage>): String {
              val contentToCompress = messages.joinToString("\n\n") { it.summaryAsText(maxLength = 2000) }
@@ -10836,7 +10892,7 @@ index 22abacc..5b0f654 100644
                  "content" to contentToCompress,
                  "target_tokens" to targetTokens.toString(),
                  "additional_context" to if (additionalPrompt.isNotBlank()) {
-@@ -986,15 +1132,38 @@ class ChatService(
+@@ -986,15 +1180,38 @@ class ChatService(
                  .awaitAll()
          }
  
@@ -10880,7 +10936,7 @@ index 22abacc..5b0f654 100644
              chatSuggestions = emptyList(),
          )
  
-@@ -1196,7 +1365,7 @@ class ChatService(
+@@ -1196,7 +1413,7 @@ class ChatService(
          val settings = settingsStore.settingsFlow.first()
          val assistant = settings.getAssistantById(currentConversation.assistantId)
              ?: settings.getCurrentAssistant()
@@ -10889,7 +10945,7 @@ index 22abacc..5b0f654 100644
          var edited = false
  
          val updatedNodes = currentConversation.messageNodes.map { node ->
-@@ -1207,7 +1376,11 @@ class ChatService(
+@@ -1207,7 +1424,11 @@ class ChatService(
  
              node.copy(
                  messages = node.messages + UIMessage(
@@ -32980,10 +33036,10 @@ index 0000000..8cff5d6
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
 new file mode 100644
-index 0000000..74755a8
+index 0000000..18fd375
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,255 @@
 +package me.rerere.rikkahub.ui.pages.setting
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -33158,6 +33214,14 @@ index 0000000..74755a8
 +                                checked = displaySetting.sysToolCamera,
 +                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolCamera = it)) }
 +                            )
++                        }
++                    )
++                    item(
++                        headlineContent = { Text("自主入睡") },
++                        supportingContent = { Text("让 AI 能自己调用 sleep_now 去睡觉（梦乡）") },
++                        trailingContent = {
++                            Switch(checked = displaySetting.sysToolSleepNow,
++                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolSleepNow = it)) })
 +                        }
 +                    )
 +                    item(
