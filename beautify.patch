@@ -8267,10 +8267,10 @@ index 0000000..a06fd0a
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..039feb4
+index 0000000..10e7c1a
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,813 @@
+@@ -0,0 +1,824 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -8643,7 +8643,18 @@ index 0000000..039feb4
 +    /**
 +     * 跑一轮。返回写进去的那条内容；没发就返回 null。
 +     */
++    private val tickBusy = java.util.concurrent.atomic.AtomicBoolean(false)
++
 +    suspend fun tick(): String? {
++        if (!tickBusy.compareAndSet(false, true)) return null
++        try {
++            return tickInner()
++        } finally {
++            tickBusy.set(false)
++        }
++    }
++
++    private suspend fun tickInner(): String? {
 +        val settings = settingsStore.settingsFlow.first()
 +        val cfg = currentSetting()
 +        if (!cfg.enabled) return null
