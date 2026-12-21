@@ -8267,10 +8267,10 @@ index 0000000..a06fd0a
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..1b4c0d8
+index 0000000..039feb4
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,810 @@
+@@ -0,0 +1,813 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -8748,6 +8748,9 @@ index 0000000..1b4c0d8
 +            Log.w(TAG, "generate failed", e)
 +            _lastResult.value = "生成失败：${e.message}"
 +            appendHeartbeat(false, "失败：" + (e.message ?: "").take(40))
++            // 失败了别等下一个大间隔，5 分钟后再试
++            pendingNextMinutes = 5
++            pendingNextByAi = false
 +            return null
 +        }
 +
@@ -23294,10 +23297,10 @@ index 0000000..ff0c857
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/dream/DreamSettingPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/dream/DreamSettingPage.kt
 new file mode 100644
-index 0000000..8fe3507
+index 0000000..2d54518
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/dream/DreamSettingPage.kt
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,241 @@
 +/*
 + * Emyth
 + * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
@@ -23520,6 +23523,20 @@ index 0000000..8fe3507
 +                            }
 +                        },
 +                    )
++                item {
++                    val dreams = remember { me.rerere.rikkahub.data.dream.DreamLogStore.getDreams(context) }
++                    Column(modifier = Modifier.padding(16.dp)) {
++                        Text("梦境日志", style = MaterialTheme.typography.titleMedium)
++                        if (dreams.isEmpty()) {
++                            Text("还没有梦。", style = MaterialTheme.typography.bodySmall)
++                        } else {
++                            dreams.forEach { d ->
++                                val t = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(d.createdAt))
++                                Text("· $t\n${d.content}" + (if (d.trail.isNotBlank()) "\n（梦痕：${d.trail}）" else ""))
++                            }
++                        }
++                    }
++                }
 +                }
 +            }
 +        }
