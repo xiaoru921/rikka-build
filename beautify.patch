@@ -8253,10 +8253,10 @@ index 0000000..a06fd0a
 \ No newline at end of file
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
 new file mode 100644
-index 0000000..10e7c1a
+index 0000000..2fb5695
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/ProactiveMessageRunner.kt
-@@ -0,0 +1,824 @@
+@@ -0,0 +1,832 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.app.AlarmManager
@@ -8770,6 +8770,14 @@ index 0000000..10e7c1a
 +
 +        // 5) 它不想说
 +        if (cleanText.isBlank() || cleanText.contains(ProactiveMessageSetting.MARK_PASS)) {
++            if (mustSendThisTime(cfg)) {
++                // 强制轮它还 PASS：不算数，3 分钟后再催
++                pendingNextMinutes = 3
++                pendingNextByAi = false
++                appendHeartbeat(false, "强制轮仍回 PASS，3 分钟后再来")
++                _lastResult.value = "强制轮仍 PASS（3 分钟后再催）"
++                return null
++            }
 +            val streak = readStamp(PASS_STREAK) + 1
 +            saveStamp(PASS_STREAK, streak)
 +            pendingNextMinutes = null
