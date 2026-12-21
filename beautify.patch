@@ -2035,10 +2035,10 @@ index 0000000..e3e7cb9
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppLockTool.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppLockTool.kt
 new file mode 100644
-index 0000000..a05166b
+index 0000000..f8e9ce2
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/AppLockTool.kt
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,270 @@
 +﻿/*
 + * Emyth
 + * 衍生自 RikkaHub (https://github.com/rikkahub/rikkahub)，原作者 RE
@@ -2199,25 +2199,6 @@ index 0000000..a05166b
 +                        return@Tool listOf(UIMessagePart.Text(buildJsonObject {
 +                            put("success", false); put("error", "message is required and cannot be blank")
 +                        }.toString()))
-+                    }
-+                    if (!AccessibilityServiceHandle.isEnabledInSettings(context)) {
-+                        context.startActivity(
-+                            Intent(context, AppLockAccessibilityPromptActivity::class.java)
-+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-+                        )
-+                        var waitedMs = 0
-+                        val timeoutMs = 120_000 // 2分钟
-+                        while (!AccessibilityServiceHandle.isEnabledInSettings(context) && waitedMs < timeoutMs) {
-+                            delay(1000)
-+                            waitedMs += 1000
-+                        }
-+                        if (!AccessibilityServiceHandle.isEnabledInSettings(context)) {
-+                            return@Tool listOf(UIMessagePart.Text(buildJsonObject {
-+                                put("success", false)
-+                                put("error", "accessibility_not_enabled")
-+                                put("message", "用户在2分钟内未开启无障碍权限，锁机未生效")
-+                            }.toString()))
-+                        }
 +                    }
 +                    val requirePin = params["require_pin"]?.jsonPrimitive?.booleanOrNull
 +                        ?: params["require_pin"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
@@ -3486,10 +3467,10 @@ index 0000000..ee0ab9b
 +)
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/ai/tools/PullBackTools.kt b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/PullBackTools.kt
 new file mode 100644
-index 0000000..1e4984f
+index 0000000..52b99cb
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/ai/tools/PullBackTools.kt
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,58 @@
 +package me.rerere.rikkahub.data.ai.tools
 +
 +import android.content.Context
@@ -3527,9 +3508,14 @@ index 0000000..1e4984f
 +fun createEnablePullBackTool(context: Context): Tool = Tool(
 +    name = "enable_pull_back",
 +    description = "开启强制拉回：调用后，用户切到任何别的 App 都会自动被拽回本应用，直到调用 disable_pull_back 解除。需要无障碍服务已开启。",
-+    parameters = { InputSchema.Obj(properties = buildJsonObject { }) },
-+    execute = {
-+        PullBackManager.setEnabled(context, true)
++    parameters = {
++        InputSchema.Obj(properties = buildJsonObject {
++            putJsonObject("minutes") { put("type", "integer"); put("description", "拉回持续多少分钟，默认 30") }
++        })
++    },
++    execute = { args ->
++        val minutes = args.jsonObject["minutes"]?.jsonPrimitive?.intOrNull?.toLong() ?: 30L
++        PullBackManager.setEnabled(context, true, minutes)
 +        listOf(UIMessagePart.Text("""{"success":true,"result":"已开启强制拉回"}"""))
 +    }
 +)
@@ -9097,10 +9083,10 @@ index 0000000..10e7c1a
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/data/service/PullBackManager.kt b/app/src/main/java/me/rerere/rikkahub/data/service/PullBackManager.kt
 new file mode 100644
-index 0000000..ef6f324
+index 0000000..2d1a395
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/data/service/PullBackManager.kt
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,38 @@
 +package me.rerere.rikkahub.data.service
 +
 +import android.content.Context
@@ -9114,13 +9100,15 @@ index 0000000..ef6f324
 + */
 +object PullBackManager {
 +    private const val PREFS = "pull_back_prefs"
-+    private const val KEY_ENABLED = "enabled"
++    private const val KEY_UNTIL = "enabled_until"
++    private const val DEFAULT_MINUTES = 30L
 +
 +    fun isEnabled(context: Context): Boolean =
-+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
++        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_UNTIL, 0L) > System.currentTimeMillis()
 +
-+    fun setEnabled(context: Context, enabled: Boolean) {
-+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
++    fun setEnabled(context: Context, enabled: Boolean, minutes: Long = DEFAULT_MINUTES) {
++        val until = if (enabled) System.currentTimeMillis() + minutes.coerceIn(1, 24 * 60) * 60_000L else 0L
++        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_UNTIL, until).apply()
 +    }
 +
 +    /** 把 Emyth 主界面拽回前台 */
@@ -33093,7 +33081,7 @@ index 0000000..8cff5d6
 +}
 diff --git a/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
 new file mode 100644
-index 0000000..18fd375
+index 0000000..effecf3
 --- /dev/null
 +++ b/app/src/main/java/me/rerere/rikkahub/ui/pages/setting/SettingSystemToolsPage.kt
 @@ -0,0 +1,255 @@
@@ -33283,7 +33271,7 @@ index 0000000..18fd375
 +                    )
 +                    item(
 +                        headlineContent = { Text("App 锁定") },
-+                        supportingContent = { Text("让 AI 锁定指定 App：打开它会被拦，要输密码才能继续（靠无障碍服务）") },
++                        supportingContent = { Text("让 AI 锁定指定 App（用 Shizuku 停用：pm disable-user，解锁则 pm enable）") },
 +                        trailingContent = {
 +                            Switch(checked = displaySetting.sysToolAppLock,
 +                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolAppLock = it)) })
@@ -33299,7 +33287,7 @@ index 0000000..18fd375
 +                    )
 +                    item(
 +                        headlineContent = { Text("吃醋拉回") },
-+                        supportingContent = { Text("记录你亮屏、锁屏、切应用；它吃醋时能查你在干嘛、把你拉回来（需开启无障碍服务）") },
++                        supportingContent = { Text("它吃醋时能查你在切什么 App、把你拉回来（要开无障碍服务），拉回默认 30 分钟后自动失效") },
 +                        trailingContent = {
 +                            Switch(checked = displaySetting.sysToolPullBack,
 +                                onCheckedChange = { updateDisplaySetting(displaySetting.copy(sysToolPullBack = it)) })
